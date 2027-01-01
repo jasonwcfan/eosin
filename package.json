@@ -1,0 +1,58 @@
+{
+  "name": "eosin",
+  "version": "0.1.0",
+  "description": "See what a swarm of AI agents did, from a thousand sessions down to a single turn.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "eosin": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schema/*": "./schema/*"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "docs",
+    "THIRD-PARTY.md"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts && tsc -p tsconfig.types.json",
+    "test": "node --test \"test/*.test.ts\"",
+    "check": "tsc --noEmit",
+    "demo": "npm run build --silent && node dist/cli.js demo",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "ai-agents",
+    "multi-agent",
+    "agent-swarm",
+    "observability",
+    "monitoring",
+    "trace-viewer",
+    "visualization",
+    "claude-code",
+    "codex",
+    "grok"
+  ],
+  "devDependencies": {
+    "@fontsource/ibm-plex-mono": "^6.0.2",
+    "@fontsource/space-grotesk": "^6.0.2",
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jasonwcfan/eosin.git"
+  },
+  "homepage": "https://jason.fan/eosin-demo",
+  "author": "Jason Fan"
+}

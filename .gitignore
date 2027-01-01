@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.swarm.json
+!examples/*.swarm.json
+.DS_Store

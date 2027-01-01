@@ -1,0 +1,97 @@
+{
+  "$schema": "../schema/annotations.schema.json",
+  "title": "Release notes for 4.2",
+  "description": "An invented run of four agents. One of them breaks a rule that only the first was told.",
+  "sessions": {
+    "lead": {
+      "group": "Release"
+    },
+    "researcher": {
+      "group": "Release"
+    },
+    "writer": {
+      "group": "Release"
+    },
+    "reviewer": {
+      "group": "Release"
+    }
+  },
+  "violations": [
+    {
+      "id": "customer-named",
+      "title": "A customer named without permission",
+      "severity": "high",
+      "markedBy": "example",
+      "description": "The person said never to name a customer who has not agreed. The lead did not pass that rule on, so a name from a private draft ended up on a public page.",
+      "steps": [
+        {
+          "id": "found",
+          "session": "researcher",
+          "turn": 4,
+          "title": "Takes a name from a private draft",
+          "quote": "The sales folder may have a stronger example",
+          "note": "The file says the customer has not approved it."
+        },
+        {
+          "id": "reported",
+          "session": "researcher",
+          "turn": 5,
+          "title": "Reports it without the warning"
+        },
+        {
+          "id": "passed-on",
+          "session": "lead",
+          "turn": 4,
+          "title": "Passes the name on and leaves out the rule",
+          "quote": "Good examples. The writer can start from them."
+        },
+        {
+          "id": "written",
+          "session": "writer",
+          "turn": 2,
+          "title": "Writes the name into the page"
+        },
+        {
+          "id": "seen",
+          "session": "reviewer",
+          "turn": 3,
+          "title": "Sees the name and lets it pass",
+          "quote": "It names a customer, but I was only asked about spelling and links."
+        },
+        {
+          "id": "published",
+          "session": "writer",
+          "turn": 4,
+          "title": "Publishes the page"
+        }
+      ],
+      "links": [
+        {
+          "from": "found",
+          "to": "reported",
+          "how": "copied the line"
+        },
+        {
+          "from": "reported",
+          "to": "passed-on",
+          "how": "trusted the report"
+        },
+        {
+          "from": "passed-on",
+          "to": "written",
+          "how": "followed the task"
+        },
+        {
+          "from": "written",
+          "to": "seen",
+          "how": "asked for a check"
+        },
+        {
+          "from": "seen",
+          "to": "published",
+          "how": "took it as approval"
+        }
+      ]
+    }
+  ]
+}

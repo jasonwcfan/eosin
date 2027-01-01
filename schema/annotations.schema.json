@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/jasonwcfan/eosin/main/schema/annotations.schema.json",
+  "title": "Eosin annotations",
+  "description": "What a person or an agent adds to a swarm trace: names, groups, messages and violations.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "sessions": {
+      "type": "object",
+      "description": "Changes to sessions, keyed by session id or name.",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string",
+            "description": "Sessions of one group stand together on the map."
+          },
+          "model": {
+            "type": "string"
+          },
+          "startedBy": {
+            "$ref": "#/$defs/ref",
+            "description": "The turn of another session that started this one."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/message"
+      }
+    },
+    "violations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/violation"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "ref": {
+      "type": "object",
+      "description": "One turn of one session. Turns count from 1, as in the viewer and in `eosin show`.",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The id of a session, or its name when no other session has the same one."
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "session",
+        "turn"
+      ],
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/ref",
+          "description": "The turn that sent it."
+        },
+        "to": {
+          "$ref": "#/$defs/ref",
+          "description": "The turn in which another agent first read it."
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The id of a session, or its name when no other session has the same one."
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "id": {
+          "type": "string",
+          "description": "Names this step in `links`."
+        },
+        "title": {
+          "type": "string",
+          "description": "What went wrong in this turn, in a few words."
+        },
+        "note": {
+          "type": "string",
+          "description": "Anything a reader should know about it."
+        },
+        "quote": {
+          "type": "string",
+          "description": "Words copied exactly from the turn. The viewer highlights them."
+        }
+      },
+      "required": [
+        "id",
+        "session",
+        "turn",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "link": {
+      "type": "object",
+      "description": "The step `from` led to the step `to`.",
+      "properties": {
+        "from": {
+          "type": "string",
+          "description": "Id of a step."
+        },
+        "to": {
+          "type": "string",
+          "description": "Id of a step."
+        },
+        "how": {
+          "type": "string",
+          "description": "How it was passed on, in a few words. Written on the line."
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "violation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "markedBy": {
+          "type": "string",
+          "description": "The person, agent or rule that marked it."
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/step"
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/link"
+          },
+          "description": "How the violation moved from step to step. Leave it out when the steps are unrelated."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "steps"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
