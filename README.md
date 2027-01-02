@@ -23,7 +23,7 @@ Eosin runs on your own computer, sends nothing anywhere, and has no runtime depe
 Paste this into your coding agent:
 
 ```text
-Clone https://github.com/jasonwcfan/eosin and follow AGENTS.md to set it up
+Follow https://github.com/jasonwcfan/eosin/blob/main/AGENTS.md to set up Eosin
 for my runs. Show me the most recent run of the project I am working in.
 ```
 
@@ -38,21 +38,15 @@ Also mark every violation of these rules in the annotations file:
 
 ### Do it yourself
 
-You need Node 22.18 or newer. Eosin is not on npm, so clone it:
+You need Node 22.18 or newer.
 
 ```sh
-git clone https://github.com/jasonwcfan/eosin && cd eosin
-npm ci && npm run build
-npm run demo    # opens the sample swarm
+npm install -g eosin
+eosin demo                                # opens the sample swarm
+eosin open ~/.claude/projects/<project>   # opens a run of your own
 ```
 
-Then open a run of your own:
-
-```sh
-node dist/cli.js open ~/.claude/projects/<project>
-```
-
-To type `eosin` instead of `node dist/cli.js`, run `npm link` once. The examples below assume you did.
+To try it without installing anything, run `npx eosin demo`.
 
 ## What it reads
 
@@ -98,6 +92,7 @@ Choose a violation and a pink line runs through its steps in order, with a few w
 Try it on the small example in this repository:
 
 ```sh
+git clone https://github.com/jasonwcfan/eosin && cd eosin
 eosin open examples/release-notes.jsonl -a examples/release-notes.annotations.json
 ```
 

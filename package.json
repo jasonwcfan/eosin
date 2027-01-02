@@ -18,6 +18,8 @@
     "dist",
     "schema",
     "docs",
+    "examples",
+    "AGENTS.md",
     "THIRD-PARTY.md"
   ],
   "engines": {

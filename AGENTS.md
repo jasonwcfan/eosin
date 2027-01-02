@@ -8,14 +8,13 @@ Do the steps in order. Each ends with a check. If a check fails, the error says 
 
 ### 1. Install
 
-Needs Node 22.18 or newer. Nothing is installed globally and nothing runs in the background.
+Needs Node 22.18 or newer. Nothing runs in the background.
 
 ```sh
-git clone https://github.com/jasonwcfan/eosin && cd eosin
-npm ci && npm run build
+npm install -g eosin
 ```
 
-Check: `node dist/cli.js show examples/release-notes.jsonl` prints 4 sessions. Below, `eosin` stands for `node dist/cli.js`.
+Check: `eosin --version` prints a version. If you may not install globally, use `npx eosin` wherever this file says `eosin`.
 
 ### 2. Find the recordings
 
@@ -84,7 +83,7 @@ Write a second file, `run.annotations.json`. Every part is optional.
 }
 ```
 
-To follow how a violation moved, start at the worst turn. Ask where its words came from, search for them with `--search`, and step back until you reach the turn where it began. Then go forward from there to find everything else it reached. Each step is one turn, each link says which step led to which. `examples/release-notes.annotations.json` is a complete one.
+To follow how a violation moved, start at the worst turn. Ask where its words came from, search for them with `--search`, and step back until you reach the turn where it began. Then go forward from there to find everything else it reached. Each step is one turn, each link says which step led to which. [examples/release-notes.annotations.json](https://github.com/jasonwcfan/eosin/blob/main/examples/release-notes.annotations.json) is a complete one.
 
 ```sh
 eosin check run.swarm.json -a run.annotations.json
@@ -109,6 +108,8 @@ Point people at a turn by adding `#<session id or name>/<turn>` to the address.
 ## Work on the code
 
 ```sh
+git clone https://github.com/jasonwcfan/eosin && cd eosin
+npm ci             # the tools to build and test it
 npm run check      # types
 npm test           # all tests, a few seconds
 npm run build      # dist/cli.js, dist/index.js, dist/viewer.html
