@@ -47,10 +47,14 @@ export interface Report {
   task?: string;
   /** The tool call that started the agent, when the report names it. */
   call?: string;
+  /** The id of the message this answers. Whoever read that message wrote this. */
+  answers?: string;
 }
 
 export interface RecordedSession {
   id: string;
+  /** Another id that other sessions use for this one. */
+  alias?: string;
   name?: string;
   role?: string;
   model?: string;
@@ -108,6 +112,25 @@ export interface AssembleOptions {
   maxText?: number;
 }
 
+/** Puts the id of a session wherever another session uses its alias. An alias that two sessions share names nobody. */
+function unalias(all: RecordedSession[]): RecordedSession[] {
+  const shared = new Map<string, string | undefined>();
+  for (const s of all) if (s.alias !== undefined) shared.set(s.alias, shared.has(s.alias) ? undefined : s.id);
+  if (!shared.size) return all;
+  const ids = new Set(all.map(s => s.id));
+  const named = <T extends { session?: string }>(x: T): T => {
+    const id = x.session === undefined || ids.has(x.session) ? undefined : shared.get(x.session);
+    return id === undefined ? x : { ...x, session: id };
+  };
+  return all.map(s => ({
+    ...s,
+    ...(s.parent && { parent: named(s.parent) }),
+    ...(s.fork && { fork: named(s.fork) }),
+    ...(s.started && { started: s.started.map(named) }),
+    turns: s.turns.map(t => (t.sent || t.reports ? { ...t, ...(t.sent && { sent: t.sent.map(named) }), ...(t.reports && { reports: t.reports.map(named) }) } : t)),
+  }));
+}
+
 const sameTurn = (a: RecordedTurn | undefined, b: RecordedTurn | undefined) => !!a && !!b && a.kind === b.kind && a.input === b.input && a.time === b.time;
 
 /** Drops the turns a forked session copied, and finds the turn it left from. */
@@ -119,6 +142,8 @@ function unfork(all: RecordedSession[]) {
     if (!original || original === s) return s;
     let copied = 0;
     if (s.fork!.after === undefined) while (sameTurn(s.turns[copied], original.turns[copied])) copied++;
+    // An agent can start with a copy of its parent's turns or without one.
+    if (!copied && s.parent?.session === original.id) return s;
     const after = s.fork!.after ?? copied;
     left.set(s.id, { session: original.id, ...(after > 0 && { turn: Math.min(after, original.turns.length) }) });
     return copied ? { ...s, turns: s.turns.slice(copied) } : s;
@@ -129,7 +154,7 @@ function unfork(all: RecordedSession[]) {
 /** Joins sessions from any mix of tools into one swarm trace. */
 export function assemble(recorded: RecordedSession[], options: AssembleOptions = {}): SwarmTrace {
   const cut = cutter(options.maxText ?? 4000);
-  const { sessions: whole, left } = unfork(recorded.filter(s => s.turns.length));
+  const { sessions: whole, left } = unfork(unalias(recorded.filter(s => s.turns.length)));
   const all = whole.filter(s => s.turns.length);
   const startOf = (s: RecordedSession) => s.turns.find(t => t.time !== undefined)?.time ?? Infinity;
   all.sort((a, b) => startOf(a) - startOf(b) || 0);
@@ -163,7 +188,7 @@ export function assemble(recorded: RecordedSession[], options: AssembleOptions =
         return {
           kind: t.kind,
           ...when[i],
-          title: t.title || firstLine(t.input || t.output || t.thinking || '') || t.tool || 'Empty message',
+          title: t.title || firstLine((t.kind === 'received' && t.message) || t.input || t.output || t.thinking || '') || t.tool || 'Empty message',
           ...(t.tool && { tool: t.tool }),
           ...(thinking && { thinking }),
           ...(input && { input }),

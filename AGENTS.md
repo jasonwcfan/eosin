@@ -16,7 +16,20 @@ npm install -g eosin
 
 Check: `eosin --version` prints a version. If you may not install globally, use `npx eosin` wherever this file says `eosin`.
 
-### 2. Find the recordings
+### 2. Switch on messages between agents
+
+Eosin shows who wrote to whom, so agents should be able to. Do this by default for every tool the person uses, and tell them what you changed. Skip it if they only want to look at a run that is over.
+
+- Claude Code and Codex: nothing to do.
+- Grok Build: in `~/.grok/config.toml`, set `active_agent_messages = true` under `[features]`.
+- Pi: `pi install npm:pi-subagents` and `pi install npm:pi-intercom`.
+- Hermes Agent: one profile per agent, and the lead works in "Bot Chat".
+
+[docs/messaging.md](https://github.com/jasonwcfan/eosin/blob/main/docs/messaging.md) has the details and what each tool cannot do.
+
+Check: the next run shows messages in step 4. Recordings made before stay as they are.
+
+### 3. Find the recordings
 
 | Made by | Look in | `--format` |
 | --- | --- | --- |
@@ -24,14 +37,14 @@ Check: `eosin --version` prints a version. If you may not install globally, use 
 | Codex (GPT) | `~/.codex/sessions/<year>/<month>/<day>/` | `codex` |
 | Grok Build | `~/.grok/sessions/<project>/` | `grok` |
 | Pi | `~/.pi/agent/sessions/<project>/` | `pi` |
-| Hermes Agent | `~/.hermes/state.db`, or the output of `hermes sessions export` | `hermes` |
+| Hermes Agent | `~/.hermes/state.db` and `~/.hermes/profiles/*/state.db`, or the output of `hermes sessions export` | `hermes` |
 | Open-weight models, your own agent loop | JSON or JSONL with chat messages, see [docs/adapters.md](docs/adapters.md) | `chat` |
 
 Pass the smallest folder that holds the whole run. Subagents are found by themselves when they lie where their tool puts them. Several folders and several tools can go into one trace. The format is guessed, so `--format` is rarely needed.
 
 These folders hold everything the person did with that tool. If they did not say which run they mean, ask, or take the project they are working in and say so.
 
-### 3. Build the trace
+### 4. Build the trace
 
 ```sh
 eosin build <files or folders> -o run.swarm.json --title "What this run was"
@@ -39,7 +52,7 @@ eosin build <files or folders> -o run.swarm.json --title "What this run was"
 
 Check: the summary names the number of sessions you expect. Files it skipped are listed. To add a format it does not know, see [docs/adapters.md](docs/adapters.md).
 
-### 4. Read it
+### 5. Read it
 
 ```sh
 eosin show run.swarm.json                              # sessions: id, name, turns, who started it
@@ -53,9 +66,9 @@ eosin show run.swarm.json --json                       # everything, for a scrip
 
 These turn numbers are the ones you use in annotations and the ones people see in the viewer.
 
-### 5. Annotate it
+### 6. Annotate it
 
-Write a second file, `run.annotations.json`. Every part is optional. If step 3 left links open, `eosin build` has already begun this file with a draft of them: settle those first.
+Write a second file, `run.annotations.json`. Every part is optional. If step 4 left links open, `eosin build` has already begun this file with a draft of them: settle those first.
 
 - **Names and groups.** Give sessions short names and put agents that worked together into one `group`. This makes the biggest difference to how readable the map is.
 - **Open links.** The map shows only links that the recordings prove. Each entry in `links` with the status `unsettled` has a likely match and the reason why it is open. Read both turns with `eosin show`, then set `status` to `confirmed`, correct `from` or `to` and confirm, or set it to `removed`. Leave it `unsettled` if the turns do not settle it. If the file existed before, `eosin links run.swarm.json -o run.annotations.json` adds open links to it and keeps the rest.
@@ -92,7 +105,7 @@ eosin check run.swarm.json -a run.annotations.json
 
 Check: it prints "The trace is valid." Otherwise it lists every problem with its place, such as `violations[0].steps[2]: the quote does not appear in that turn`.
 
-### 6. Hand it over
+### 7. Hand it over
 
 ```sh
 eosin open run.swarm.json -a run.annotations.json      # a local page

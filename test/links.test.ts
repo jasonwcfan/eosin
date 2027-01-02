@@ -87,3 +87,19 @@ test('a recorded link can be removed, and one that is not there is reported', ()
   assert.throws(() => annotate(trace, { links: [{ kind: 'message', status: 'removed', from: { session: 'a', turn: 2 }, to: { session: 'b', turn: 1 } }] }), (e: TraceError) => /links\[0\]: there is no such link/.test(e.message));
   assert.throws(() => annotate(trace, { links: [{ kind: 'message', status: 'maybe', ...start }] }), (e: TraceError) => /"status" must be one of/.test(e.message) && /"turn" is missing/.test(e.message));
 });
+
+test('an answer that names the message it answers leads to the agent that read it', () => {
+  const ask = session('a', [turn('sent', 'x', { sent: [{ id: 'm1' }] }), turn('received', '{}', { reports: [{ answers: 'm1', text: 'Yes' }] })]);
+  const other = session('c', [turn('received', 'Hm'), turn('note', 'Yes')]);
+  assert.deepEqual(assemble([ask, session('b', [turn('received', 'Well?', { arrived: 'm1' }), turn('note', 'Yes')]), other]).messages, [{ from: { session: 'a', turn: 1 }, to: { session: 'b', turn: 1 } }, { from: { session: 'b', turn: 2 }, to: { session: 'a', turn: 2 } }]);
+  const twice = assemble([ask, session('b', [turn('received', 'Well?', { arrived: 'm1' }), turn('note', 'Yes'), turn('note', 'Yes')]), other]);
+  assert.equal(twice.messages.length, 1);
+  assert.equal(twice.unsettled?.length, 1);
+});
+
+test('an alias stands for the one session that has it, and for none when two share it', () => {
+  const lead = session('a', [turn('sent', 'x', { sent: [{ session: 'run-7', text: 'Stop' }] })]);
+  const child = (id: string) => session(id, [turn('prompt', 'Go'), turn('received', 'Stop')], { alias: 'run-7' });
+  assert.deepEqual(assemble([lead, child('b')]).messages, [{ from: { session: 'a', turn: 1 }, to: { session: 'b', turn: 2 } }]);
+  assert.deepEqual(assemble([lead, child('b'), child('c')]).messages, []);
+});

@@ -7,11 +7,11 @@ An adapter reads the files of one tool. Eosin tries each one in turn and takes t
 | `claude` | Claude Code transcripts, `claude -p --output-format stream-json` | id of the call, in the subagent's `.meta.json`, in the result of the call or as `parent_tool_use_id` | the agent's id and the whole text, for `SendMessage` and for every report |
 | `codex` | Codex rollout files | id of the call and of the thread | the sealed text that both ends keep, and for reports the thread and the whole text |
 | `grok` | Grok Build sessions | the subagent's id in the result of the call | the message id, and for reports the subagent's id and the whole text |
-| `pi` | Pi sessions | the subagent extension keeps its runs inside the call | reports only, agents cannot write to each other |
-| `hermes` | Hermes Agent's `state.db`, its export, trajectory files | the parent session, and the delegation id in its report or the whole text of the task | reports only, agents cannot write to each other |
+| `pi` | Pi sessions | the run that the call began, or the agent's run kept inside the call | the message id of `pi-intercom`, the request id of `pi-subagents`, and for reports and corrections the run and the whole text |
+| `hermes` | Hermes Agent's `state.db`, its export, trajectory files | the subagent id, or in older versions the delegation id in its report or the whole text of the task | the delivery id of `message_agent`, and for reports and corrections the agent and the whole text |
 | `chat` | chat messages in the OpenAI, Anthropic or ShareGPT form | `parent_id`, `parent_call_id` | a report is found when the call returned exactly the agent's last words |
 
-Each of these was checked on a real run with several agents, link by link. `test/fixtures/<format>-messages` holds cleaned copies, and `test/adapters.test.ts` the links they must give. Pi has more than one subagent extension: Eosin reads the one that comes with Pi as an example.
+Each of these was checked on a real run with several agents, link by link. `test/fixtures/<format>-messages` holds cleaned copies, and `test/adapters.test.ts` the links they must give. Pi has many subagent extensions: Eosin reads `pi-subagents`, `pi-intercom` and the example that comes with Pi. Some tools need a setting before agents can write to each other, see [messaging.md](messaging.md).
 
 Eosin never guesses a link. What a recording leaves open goes into a draft, see [annotations.md](annotations.md#links).
 
@@ -38,5 +38,5 @@ Only `messages` is required. With `timestamp` on the messages you also get bar h
 
 1. Copy the smallest one, `src/adapters/pi.ts`, and export an `Adapter`: `detect` says whether a file is yours, `read` returns its sessions. `TurnList` in `shared.ts` matches results to calls, and `toolTurn` sorts a call into action, lookup, sent or subagent by its name.
 2. Add it to `ADAPTERS` in `src/adapters/index.ts`, before `chat`, which accepts almost anything.
-3. Say what the format records about links, and only that. `parent` on the child or `started` on the parent, with the call if it is known. `sent` on the turn that sends a message, `arrived` or `message` on the turn that receives it, `reports` on the turn that reads what a subagent returned. `src/links.ts` joins them, and puts what does not fit exactly into the draft.
+3. Say what the format records about links, and only that. `parent` on the child or `started` on the parent, with the call if it is known. `sent` on the turn that sends a message, `arrived` or `message` on the turn that receives it, `reports` on the turn that reads what a subagent returned. `alias` on a session that others know by a second id. `src/links.ts` joins them, and puts what does not fit exactly into the draft.
 4. Add a small cleaned recording to `test/fixtures` and a case to `test/adapters.test.ts`.

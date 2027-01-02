@@ -56,10 +56,12 @@ To try it without installing anything, run `npx eosin demo`.
 | Codex | `~/.codex/sessions/` | `codex` |
 | Grok Build | `~/.grok/sessions/` | `grok` |
 | Pi | `~/.pi/agent/sessions/` | `pi` |
-| Hermes Agent | `~/.hermes/state.db`, or the output of `hermes sessions export` | `hermes` |
+| Hermes Agent | `~/.hermes/state.db` and `~/.hermes/profiles/*/state.db`, or the output of `hermes sessions export` | `hermes` |
 | Open-weight models, your own agent loop | Chat messages in the OpenAI, Anthropic or ShareGPT form, as JSON or JSONL | `chat` |
 
 Eosin recognizes the format and finds subagents where their tool puts them. One trace can combine several folders and several tools. Pass the smallest folder that holds the whole run.
+
+In Grok Build, Pi and Hermes, agents can only write to each other after you switch it on. [docs/messaging.md](docs/messaging.md) says how.
 
 For chat messages, include timestamps if you can: bar heights, replay and the list of slow turns depend on them. [docs/adapters.md](docs/adapters.md) shows the expected form and how to add another format.
 
@@ -158,6 +160,7 @@ This removes only the words you list, so read the result before you send it to a
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): full setup guide for coding agents, and a tour of the code
+- [docs/messaging.md](docs/messaging.md): let agents write to each other in Grok Build, Pi and Hermes
 - [docs/annotations.md](docs/annotations.md): names, groups, messages, links and violations ([schema](schema/annotations.schema.json), [example](examples/release-notes.annotations.json))
 - [docs/adapters.md](docs/adapters.md): supported formats, and how to add one
 - [docs/format.md](docs/format.md): the swarm trace format, which any program can write ([schema](schema/swarm-trace.schema.json))

@@ -5,8 +5,14 @@ import type { Json } from './shared.ts';
 
 const TAGGED = /<(think|tool_call|tool_response)>\s*([\s\S]*?)\s*<\/\1>/g;
 
+/** What a tool adds to plain chat messages. */
+export interface ChatHooks {
+  received?(turn: RecordedTurn, message: Json): void;
+  called?(turn: RecordedTurn, args: Json): void;
+}
+
 /** Reads a list of chat messages as OpenAI, Anthropic and ShareGPT write them. Most servers for open-weight models use the first. */
-export function chatTurns(messages: unknown[], startedByAgent: boolean): RecordedTurn[] {
+export function chatTurns(messages: unknown[], startedByAgent: boolean, hooks: ChatHooks = {}): RecordedTurn[] {
   const turns = new TurnList();
   let untracked: RecordedTurn[] = [];
   const answer = (id: string | undefined, text: string, at?: number, failed?: boolean) => {
@@ -18,7 +24,11 @@ export function chatTurns(messages: unknown[], startedByAgent: boolean): Recorde
     if (at !== undefined) turn.end = at;
     if (failed) turn.failed = true;
   };
-  const call = (tool: string, args: unknown, id: string | undefined, at?: number) => untracked.push(turns.add(toolTurn(tool, args, { call: id, time: at })));
+  const call = (tool: string, args: unknown, id: string | undefined, at?: number) => {
+    const turn = turns.add(toolTurn(tool, args, { call: id, time: at }));
+    untracked.push(turn);
+    hooks.called?.(turn, obj(typeof args === 'string' ? parseJson(args) : args));
+  };
   const note = (text: string, at?: number, end?: number) => text.trim() && turns.add({ kind: 'note', input: text.trim(), time: at, end });
 
   for (const item of messages) {
@@ -30,7 +40,10 @@ export function chatTurns(messages: unknown[], startedByAgent: boolean): Recorde
     if (role === 'user') {
       for (const b of list(content)) if (obj(b).type === 'tool_result') answer(str(obj(b).tool_use_id), textOf(obj(b).content), at, obj(b).is_error === true);
       const text = textOf(Array.isArray(content) ? content.filter(b => obj(b).type !== 'tool_result') : content);
-      if (text.trim()) turns.add({ kind: startedByAgent ? 'received' : 'prompt', input: text, time: at });
+      if (text.trim()) {
+        const turn = turns.add({ kind: startedByAgent ? 'received' : 'prompt', input: text, time: at });
+        hooks.received?.(turn, m);
+      }
     } else if (role === 'assistant') {
       turns.think(str(m.reasoning) ?? str(m.reasoning_content) ?? str(m.reasoningContent) ?? textOf(obj(m.reasoning).content));
       if (typeof content === 'string') {

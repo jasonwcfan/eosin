@@ -64,7 +64,8 @@ function read(file: SourceFile): RecordedSession[] {
     const at = time(typeof line.timestamp_us === 'number' ? line.timestamp_us / 1000 : line.timestamp);
     if (type.endsWith('_chunk')) {
       model = str(obj(u._meta).modelId) ?? model;
-      if (open?.type !== type) close();
+      // Only the prompt that starts a round has an index. Each message that arrives during one is a chunk of its own.
+      if (open?.type !== type || (type === 'user_message_chunk' && obj(u._meta).promptIndex === undefined)) close();
       open ??= { type, text: '', at };
       open.text += textOf(u.content);
       continue;

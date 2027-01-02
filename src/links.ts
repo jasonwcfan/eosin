@@ -39,22 +39,23 @@ export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>;
     s.turns.forEach((t, i) => {
       const here = ref(s, i);
       t.reports?.forEach((report, k) => {
-        const writers = report.session === undefined ? children.get(s.id) ?? [] : [byId.get(report.session)].filter(w => w !== undefined && w !== s) as RecordedSession[];
+        const asker = report.answers === undefined ? undefined : arrivals.get(report.answers);
+        const writers = asker ? [byId.get(asker.session)!].filter(w => w !== s) : report.session === undefined ? children.get(s.id) ?? [] : [byId.get(report.session)].filter(w => w !== undefined && w !== s) as RecordedSession[];
         if (!writers.length) return;
         if (report.text === undefined) return writers.length === 1 ? settle(ref(writers[0]!, writers[0]!.turns.length - 1), here) : undefined;
         const same = writers.flatMap(w => matches(w, report.text!, 'note'));
         // Without a name, the same words could also come from an agent whose recording is missing.
-        const missing = report.session === undefined && writers.length < s.turns.reduce((n, q) => n + (q.tasks?.length ?? 0), 0);
+        const missing = !asker && report.session === undefined && writers.length < s.turns.reduce((n, q) => n + (q.tasks?.length ?? 0), 0);
         if (same.length === 1 && !missing) {
           settle(same[0]!, here);
           const started = report.call === undefined ? undefined : calls.get(report.call);
           if (started) proven.set(same[0]!.session, started);
           return;
         }
-        const asked = report.session === undefined ? writers.filter(w => words(w.turns[0]!) === plain(report.task)) : writers;
+        const asked = !asker && report.session === undefined ? writers.filter(w => words(w.turns[0]!) === plain(report.task)) : writers;
         if (!same.length && !asked.length) return;
         const likely = nearest(same.length ? same : asked.map(w => ref(w, w.turns.length - 1)), r => at(byId, r).time, t.time, 'before');
-        const who = report.session === undefined ? 'The recording does not name the agent' : 'The recording names the agent but not the turn';
+        const who = !asker && report.session === undefined ? 'The recording does not name the agent' : 'The recording names the agent but not the turn';
         unsettled.push({ id: `report:${s.id}:${i + 1}:${k + 1}`, kind: 'message', from: likely, to: here, why: `${who}, and ${missing ? 'some agents it started are not in this trace' : `${holding(same.length)} exactly these words`}.` });
       });
 

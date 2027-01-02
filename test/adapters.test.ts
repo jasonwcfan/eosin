@@ -67,24 +67,38 @@ const LINKS: Record<string, { starts: string[]; messages: string[] }> = {
     ],
   },
   grok: {
-    starts: ['lead 3 > Find out', 'lead 4 > Find Out', 'lead 5 > Read hours'],
-    messages: ['Find out 3 > lead 6', 'Find Out 3 > lead 6', 'Read hours 3 > lead 6', 'lead 8 > Find out 4', 'lead 9 > Find Out 4', 'Find out 6 > lead 12', 'Find Out 6 > lead 12'],
+    starts: ['lead 3 > Find out', 'lead 4 > Find Out', 'lead 5 > Read hours', 'lead B 3 > Identify', 'lead B 4 > Send'],
+    messages: [
+      'lead B 6 > Identify 4', 'lead B 7 > Send 5', 'Send 6 > Identify 5', 'Identify 7 > lead B 8', 'Send 7 > lead B 8',
+      'Find out 3 > lead 6', 'Find Out 3 > lead 6', 'Read hours 3 > lead 6', 'lead 8 > Find out 4', 'lead 9 > Find Out 4', 'Find out 6 > lead 12', 'Find Out 6 > lead 12',
+    ],
   },
   pi: {
-    starts: ['lead 3 > scout', 'lead 3 > scout', 'lead 3 > scout', 'lead 5 > scout', 'lead 7 > scout', 'lead 7 > worker'],
-    messages: ['scout 4 > lead 3', 'scout 3 > lead 3', 'scout 4 > lead 3', 'scout 3 > lead 5', 'scout 4 > lead 7', 'worker 4 > lead 7'],
+    starts: ['lead 3 > scout', 'lead 3 > scout', 'lead 3 > scout', 'lead 5 > scout', 'lead 7 > scout', 'lead 7 > worker', 'lead B 3 > fruit-clerk', 'lead B 3 > hours-clerk', 'lead C 4 > fruit-clerk', 'lead C 5 > fruit-clerk', 'lead C 5 > hours-clerk'],
+    messages: [
+      'fruit-clerk 3 > lead C 4', 'fruit-clerk 4 > lead C 5', 'hours-clerk 3 > lead C 5', 'lead C 6 > fruit-clerk 4', 'fruit-clerk 6 > lead C 8',
+      'lead B 5 > fruit-clerk 3', 'fruit-clerk 4 > lead B 9', 'lead B 10 > fruit-clerk 4', 'hours-clerk 5 > lead B 6', 'fruit-clerk 6 > lead B 14', 'hours-clerk 6 > lead B 14',
+      'peer A 4 > peer B 7', 'peer A 6 > peer B 10', 'peer B 9 > peer A 6', 'peer B 12 > peer A 10',
+      'scout 4 > lead 3', 'scout 3 > lead 3', 'scout 4 > lead 3', 'scout 3 > lead 5', 'scout 4 > lead 7', 'worker 4 > lead 7',
+    ],
   },
   hermes: {
-    starts: ['lead 3 > Read stock', 'lead 3 > Read stock', 'lead 3 > Read hours', 'lead 5 > Read prices', 'lead 7 > Read stock'],
-    messages: ['Read prices 4 > lead 9', 'Read stock 4 > lead 11', 'Read stock 3 > lead 13', 'Read stock 3 > lead 13', 'Read hours 4 > lead 13'],
+    starts: ['lead 3 > Read stock', 'lead 3 > Read stock', 'lead 3 > Read hours', 'lead 5 > Read prices', 'lead 7 > Read stock', 'lead B 2 > Subagent: CONTEXT:', 'lead B 2 > Subagent: CONTEXT: #2'],
+    messages: [
+      'hermes 11 > fruit 7', 'hermes 11 > hours 6', 'hermes 12 > hours 9', 'fruit 8 > hermes 14', 'hours 8 > hermes 14',
+      'lead B 4 > Subagent: CONTEXT: #2 3', 'Subagent: CONTEXT: #2 4 > lead B 6', 'Subagent: CONTEXT: 3 > lead B 6', 'lead B 7 > Subagent: CONTEXT: 4', 'Subagent: CONTEXT: 5 > lead B 9',
+      'hermes 2 > fruit 1', 'hermes 3 > hours 1', 'fruit 4 > hermes 5', 'hours 3 > hermes 7', 'fruit 3 > hours 4', 'hours 5 > fruit 5',
+      'Read prices 4 > lead 9', 'Read stock 4 > lead 11', 'Read stock 3 > lead 13', 'Read stock 3 > lead 13', 'Read hours 4 > lead 13',
+    ],
   },
 };
 
 for (const [format, expected] of Object.entries(LINKS))
   test(`${format}: every link between agents that write to each other`, async () => {
     const { trace } = await load([fixture(`${format}-messages`)]);
-    const short = ['Alpha', 'Beta', 'Gamma: send', 'Gamma: relay', 'Delta: await', 'Delta: sleep', 'Find out', 'Find Out', 'Read hours', 'Read stock', 'Read prices'];
-    const names = new Map(trace.sessions.map(s => [s.id, !s.startedBy ? 'lead' : format === 'pi' ? s.role! : short.find(n => s.name.startsWith(n)) ?? s.name]));
+    const short = ['Alpha', 'Beta', 'Gamma: send', 'Gamma: relay', 'Delta: await', 'Delta: sleep', 'Find out', 'Find Out', 'Read hours', 'Read stock', 'Read prices', 'Identify', 'Send'];
+    const first: Record<string, string> = { Coordinate: 'lead B', 'Work with': 'lead B', 'Fruit report': 'lead B', 'Use the subagent tool twice': 'lead C', 'Use the intercom': 'peer A', 'Read prices.txt and finish': 'peer B', hermes: 'hermes', fruit: 'fruit', hours: 'hours' };
+    const names = new Map(trace.sessions.map(s => [s.id, !s.startedBy ? Object.entries(first).find(([start]) => s.name.startsWith(start))?.[1] ?? 'lead' : format === 'pi' ? s.role! : short.find(n => s.name.startsWith(n)) ?? s.name]));
     const end = (r: { session: string; turn?: number }) => `${names.get(r.session)} ${r.turn}`;
     assert.deepEqual(trace.sessions.flatMap(s => (s.startedBy ? [`${end(s.startedBy)} > ${names.get(s.id)}`] : [])).sort(), expected.starts.sort());
     assert.deepEqual(trace.messages.map(m => `${end(m.from)} > ${end(m.to)}`).sort(), expected.messages.sort());
