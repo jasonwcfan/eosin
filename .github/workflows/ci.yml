@@ -21,3 +21,38 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm test
+  # Installs the package the way people do, and reads recordings from their usual folders.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.18
+      - run: npm ci
+      - run: npm pack
+      - shell: bash
+        run: |
+          npm install --global ./eosin-*.tgz
+          mkdir -p ~/.claude/projects ~/.codex/sessions ~/.grok/sessions/work ~/.pi/agent/sessions
+          cp -R test/fixtures/claude ~/.claude/projects/shop
+          cp -R test/fixtures/codex/. ~/.codex/sessions
+          cp -R test/fixtures/grok/. ~/.grok/sessions/work
+          cp -R test/fixtures/pi/. ~/.pi/agent/sessions
+      - run: eosin build ~/.claude/projects/shop ~/.codex/sessions ~/.grok/sessions ~/.pi/agent/sessions -o run.swarm.json
+      - run: eosin check run.swarm.json
+      - run: eosin export run.swarm.json -o run.html
+      - shell: bash
+        run: |
+          eosin show run.swarm.json | head -1 | tee /dev/stderr | grep "12 sessions"
+          eosin open ~/.claude/projects/shop --watch --no-browser --port 4747 &
+          sleep 4
+          curl -sf http://localhost:4747 | grep -q "<canvas"
+          kill %1
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: eosin build ~/.claude/projects/shop -o cmd.swarm.json
