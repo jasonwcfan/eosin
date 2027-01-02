@@ -1,8 +1,8 @@
 # Eosin
 
-**See what a swarm of AI agents did, from a thousand agents down to a single turn.**
+**Visualize and investigate agent swarms.**
 
-Eosin reads the session files that tools like Claude Code and Codex already write, joins them into one *swarm trace*, and draws it as a map you can zoom. Use it to:
+Eosin reads the session files that tools like Claude Code and Codex already write, joins them into one *swarm trace*, and draws it as a map you can zoom, from a thousand agents down to a single turn. Use it to:
 
 - **See the work.** Find out where a run got stuck, what failed, and which agent waited for which.
 - **Trace violations.** Follow a policy violation from the turn where it began through every agent it reached.

@@ -1,7 +1,7 @@
 {
   "name": "eosin",
   "version": "0.1.1",
-  "description": "See what a swarm of AI agents did, from a thousand sessions down to a single turn.",
+  "description": "Visualize and investigate agent swarms.",
   "license": "MIT",
   "type": "module",
   "bin": {

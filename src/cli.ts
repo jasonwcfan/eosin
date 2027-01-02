@@ -12,7 +12,9 @@ import { serve } from './server.ts';
 import { show } from './show.ts';
 import type { SwarmTrace } from './trace.ts';
 
-const HELP = `Eosin shows what a swarm of AI agents did, from a thousand sessions down to a single turn.
+const HELP = `Eosin: visualize and investigate agent swarms.
+
+It shows what AI agents did, from a thousand sessions down to a single turn.
 
 Usage
   eosin demo                          look at an invented swarm of a thousand agents
