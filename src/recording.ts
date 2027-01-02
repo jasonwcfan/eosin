@@ -1,5 +1,6 @@
-import type { Session, SwarmTrace, Turn, TurnKind, TurnRef } from './trace.ts';
+import type { Session, SessionRef, SwarmTrace, Turn, TurnKind } from './trace.ts';
 import { FORMAT, VERSION } from './trace.ts';
+import { join } from './links.ts';
 
 /** What an adapter gets from one turn of a recording. Times are epoch milliseconds. */
 export interface RecordedTurn {
@@ -16,10 +17,36 @@ export interface RecordedTurn {
   end?: number;
   /** The id of the tool call, so that other sessions can refer to this turn. */
   call?: string;
-  /** Ids of sessions this turn sent a message to. */
-  sentTo?: string[];
-  /** Id of the session whose last turn is read here. */
-  resultOf?: string[];
+  /** The message itself, when `input` or `output` wraps it in other words. */
+  message?: string;
+  /** Tasks this turn gave to agents it started, word for word. */
+  tasks?: string[];
+  /** Messages this turn sent. */
+  sent?: Sent[];
+  /** The id the recording gives to the message that arrives in this turn. */
+  arrived?: string;
+  /** What other agents reported back and this turn is the first to read. */
+  reports?: Report[];
+}
+
+/** One message as its sender recorded it. An `id` that also arrives somewhere settles both ends. */
+export interface Sent {
+  id?: string;
+  /** The session it went to. */
+  session?: string;
+  text?: string;
+}
+
+/** A report as its reader recorded it. */
+export interface Report {
+  /** The session that wrote it. Left out when the recording does not say, then it is one of the agents this session started. */
+  session?: string;
+  /** Its words. Left out when the whole session ran for this one report. */
+  text?: string;
+  /** What the agent was asked to do, when the report repeats it. */
+  task?: string;
+  /** The tool call that started the agent, when the report names it. */
+  call?: string;
 }
 
 export interface RecordedSession {
@@ -86,53 +113,33 @@ const sameTurn = (a: RecordedTurn | undefined, b: RecordedTurn | undefined) => !
 /** Drops the turns a forked session copied, and finds the turn it left from. */
 function unfork(all: RecordedSession[]) {
   const byId = new Map(all.map(s => [s.id, s]));
-  const left = new Map<string, TurnRef>();
+  const left = new Map<string, SessionRef>();
   const sessions = all.map(s => {
     const original = s.fork && byId.get(s.fork.session);
     if (!original || original === s) return s;
     let copied = 0;
     if (s.fork!.after === undefined) while (sameTurn(s.turns[copied], original.turns[copied])) copied++;
-    const after = s.fork!.after ?? (copied || original.turns.length);
-    if (after > 0) left.set(s.id, { session: original.id, turn: Math.min(after, original.turns.length) });
+    const after = s.fork!.after ?? copied;
+    left.set(s.id, { session: original.id, ...(after > 0 && { turn: Math.min(after, original.turns.length) }) });
     return copied ? { ...s, turns: s.turns.slice(copied) } : s;
   });
   return { sessions, left };
 }
 
-/** Joins sessions from any mix of tools into one swarm trace and works out who started whom and who wrote to whom. */
+/** Joins sessions from any mix of tools into one swarm trace. */
 export function assemble(recorded: RecordedSession[], options: AssembleOptions = {}): SwarmTrace {
   const cut = cutter(options.maxText ?? 4000);
   const { sessions: whole, left } = unfork(recorded.filter(s => s.turns.length));
   const all = whole.filter(s => s.turns.length);
-  const byId = new Map(all.map(s => [s.id, s]));
   const startOf = (s: RecordedSession) => s.turns.find(t => t.time !== undefined)?.time ?? Infinity;
   all.sort((a, b) => startOf(a) - startOf(b) || 0);
 
-  const calls = new Map<string, TurnRef>();
-  const starters = new Map<string, { session: string; call?: string; name?: string; role?: string }>();
-  for (const s of all) {
-    s.turns.forEach((t, i) => t.call !== undefined && calls.set(t.call, { session: s.id, turn: i + 1 }));
-    for (const child of s.started ?? []) starters.set(child.session, { ...child, session: s.id });
-  }
-  const startedBy = (s: RecordedSession): TurnRef | undefined => {
-    const noted = starters.get(s.id);
-    const call = s.parent?.call ?? noted?.call;
-    const exact = call === undefined ? undefined : calls.get(call);
-    if (exact && exact.session !== s.id) return exact;
-    const up = byId.get(s.parent?.session ?? noted?.session ?? '');
-    if (!up || up === s) return undefined;
-    const task = s.turns[0]?.input?.trim().slice(0, 200);
-    const byTask = task ? up.turns.findIndex(t => t.kind === 'subagent' && t.input?.includes(task)) : -1;
-    if (byTask >= 0) return { session: up.id, turn: byTask + 1 };
-    const began = startOf(s) + 1000;
-    const before = (kind?: TurnKind) => up.turns.findLastIndex(t => (t.time ?? -Infinity) <= began && (!kind || t.kind === kind));
-    const near = before('subagent');
-    return { session: up.id, turn: Math.max(0, near >= 0 ? near : before()) + 1 };
-  };
+  const named = new Map(all.flatMap(s => (s.started ?? []).map(child => [child.session, child] as const)));
+  const { starts, messages, unsettled } = join(all);
 
   const used = new Map<string, number>();
   const nameOf = (s: RecordedSession) => {
-    const base = s.name?.trim() || starters.get(s.id)?.name?.trim() || firstLine(s.turns.find(t => t.input)?.input ?? '', 40) || s.id;
+    const base = s.name?.trim() || named.get(s.id)?.name?.trim() || firstLine(s.turns.find(t => t.input)?.input ?? '', 40) || s.id;
     const n = (used.get(base) ?? 0) + 1;
     used.set(base, n);
     return n > 1 ? `${base} (${n})` : base;
@@ -140,8 +147,8 @@ export function assemble(recorded: RecordedSession[], options: AssembleOptions =
 
   const sessions = all.map((s): Session => {
     const when = timings(s.turns);
-    const parent = startedBy(s);
-    const role = s.role ?? starters.get(s.id)?.role;
+    const parent = starts.get(s.id);
+    const role = s.role ?? named.get(s.id)?.role;
     const origin = left.get(s.id);
     return {
       id: s.id,
@@ -167,26 +174,5 @@ export function assemble(recorded: RecordedSession[], options: AssembleOptions =
     };
   });
 
-  const messages: SwarmTrace['messages'] = [];
-  const started = new Map(sessions.map(s => [s.id, s.startedBy]));
-  const reported = new Set(all.flatMap(s => s.turns.flatMap(t => t.resultOf ?? [])));
-  const bare = (text: string | undefined) => text?.replace(/\s+/g, ' ').trim() ?? '';
-  for (const s of all) {
-    // Most formats do not say that a result is a subagent's last message, but the words give it away.
-    const up = reported.has(s.id) ? undefined : started.get(s.id), words = bare(s.turns.at(-1)!.input).slice(0, 80);
-    if (up && words && bare(byId.get(up.session)!.turns[up.turn - 1]!.output).includes(words)) messages.push({ from: { session: s.id, turn: s.turns.length }, to: up });
-    s.turns.forEach((t, i) => {
-      const here = { session: s.id, turn: i + 1 };
-      for (const id of t.resultOf ?? []) {
-        const from = byId.get(id);
-        if (from && from !== s) messages.push({ from: { session: id, turn: from.turns.length }, to: here });
-      }
-      for (const id of t.sentTo ?? []) {
-        const to = byId.get(id);
-        const read = to?.turns.findIndex(q => q.kind === 'received' && (q.time ?? Infinity) >= (t.time ?? 0) - 1000) ?? -1;
-        if (to && to !== s && read >= 0) messages.push({ from: here, to: { session: id, turn: read + 1 } });
-      }
-    });
-  }
-  return { format: FORMAT, version: VERSION, title: options.title ?? 'Swarm trace', sessions, messages, violations: [] };
+  return { format: FORMAT, version: VERSION, title: options.title ?? 'Swarm trace', sessions, messages, violations: [], ...(unsettled.length && { unsettled }) };
 }

@@ -85,6 +85,9 @@ test('the schemas name the same fields as the checker', () => {
   const second = small();
   Object.assign(second.sessions[0]!.turns[0]!, odd);
   assert.deepEqual(known(() => parseTrace(second)), names(trace.$defs.turn!.properties));
+  const ends = { kind: 'message', from: { session: 'a', turn: 1 }, to: { session: 'b', turn: 1 }, ...odd };
+  assert.deepEqual(known(() => annotate(small(), { links: [{ status: 'confirmed', ...ends }] })), names(notes.$defs.linkNote!.properties));
+  assert.deepEqual(known(() => parseTrace({ ...small(), unsettled: [{ id: '1', why: 'x', ...ends }] })), names(trace.$defs.unsettled!.properties));
   for (const s of [trace, notes]) {
     assert.deepEqual(known(() => annotate(small(), { violations: [{ id: 'v', title: 'V', steps: [{ id: '1', session: 'a', turn: 1, title: 'x' }], ...odd }] })), names(s.$defs.violation!.properties));
     assert.deepEqual(known(() => annotate(small(), violation([{ id: '1', session: 'a', turn: 1, title: 'x', ...odd }]))), names(s.$defs.step!.properties));

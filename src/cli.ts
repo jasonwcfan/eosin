@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { ADAPTERS } from './adapters/index.ts';
 import { TraceError } from './check.ts';
+import { draft, listUnsettled } from './draft.ts';
 import { load, stamp } from './load.ts';
 import type { Loaded, LoadOptions } from './load.ts';
 import { exportPage } from './page.ts';
 import { sampleTrace } from './sample.ts';
 import { serve } from './server.ts';
 import { show } from './show.ts';
-import type { SwarmTrace } from './trace.ts';
+import type { Annotations, SwarmTrace } from './trace.ts';
 
 const HELP = `Eosin: visualize and investigate agent swarms.
 
@@ -20,13 +21,14 @@ Usage
   eosin demo                          look at an invented swarm of a thousand agents
   eosin open <files or folders>       turn recordings into a swarm trace and look at it
   eosin build <files or folders>      write the swarm trace to a file
+  eosin links <files or trace>        list links the recordings leave open, with -o write them to an annotations file
   eosin show <files or trace>         print sessions and turns as text
   eosin check <trace>                 say what is wrong with a trace or its annotations
   eosin export <files or trace>       write one HTML page that holds the viewer and the trace
 
 Options
-  -a, --annotations <file>   add names, groups, messages and violations from a JSON file
-  -o, --out <file>           where build and export write (trace.swarm.json, trace.html)
+  -a, --annotations <file>   add names, groups, messages, links and violations from a JSON file
+  -o, --out <file>           where build, export and links write (trace.swarm.json, trace.html)
       --title <text>         title of the trace
       --format <id>          do not guess the format: ${ADAPTERS.map(a => a.id).join(', ')}
       --redact <file>        blank out every word listed in this file, one per line
@@ -42,6 +44,7 @@ Options
 Reads
 ${ADAPTERS.map(a => `  ${a.id.padEnd(8)}${a.reads}`).join('\n')}
 
+The map shows only links that the recordings state or that you confirm.
 Eosin does not look for violations. You or an agent mark them in the annotations file.`;
 
 const WATCH_MS = 1500;
@@ -53,6 +56,7 @@ function summary({ trace, found, unknown }: Loaded): string {
     `${trace.title}: ${plural(trace.sessions.length, 'session')}, ${plural(turns, 'turn')}, ${plural(trace.messages.length, 'message')}, ${plural(failed, 'failed tool call')}, ${plural(trace.violations.length, 'violation')}`,
     ...Object.entries(found).map(([id, n]) => `  ${id}: ${plural(n, 'session')}`),
     ...(unknown.length ? [`  skipped ${plural(unknown.length, 'file')} in no known format: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? ' …' : ''}`] : []),
+    ...(trace.unsettled?.length ? [`  ${plural(trace.unsettled.length, 'link')} could not be settled and ${trace.unsettled.length === 1 ? 'is' : 'are'} not on the map. List them: eosin links`] : []),
     ...(trace.violations.length ? [] : ['  No violations are marked. Eosin does not look for them: add your own with --annotations.']),
   ].join('\n');
 }
@@ -94,18 +98,32 @@ async function main() {
   };
 
   if (command === 'demo') return void (await visit(sampleTrace(), false));
-  if (!['open', 'build', 'show', 'check', 'export'].includes(command)) throw new TraceError([`unknown command "${command}". Run: eosin --help`]);
+  if (!['open', 'build', 'links', 'show', 'check', 'export'].includes(command)) throw new TraceError([`unknown command "${command}". Run: eosin --help`]);
   if (!paths.length) throw new TraceError([`eosin ${command} needs a file or folder`]);
   let before = stamp(paths, options);
   const loaded = await load(paths, options), { trace } = loaded;
 
   if (command === 'show') return console.log(v.json ? JSON.stringify(trace, null, 2) : show(trace, { ...(v.session && { session: v.session }), ...(turn && { turn }), ...(v.search && { search: v.search }) }));
+  if (command === 'links') {
+    if (!v.out) return console.log(listUnsettled(trace));
+    // The file that is read may be the one that is written, so its decisions are kept.
+    const notes = v.annotations ?? (existsSync(v.out) ? v.out : undefined);
+    const written = draft(trace, notes ? (JSON.parse(readFileSync(notes, 'utf8')) as Annotations) : {});
+    writeFileSync(v.out, JSON.stringify(written, null, 2) + '\n');
+    return console.log(`Wrote ${v.out}, ${written.links!.filter(l => l.status === 'unsettled').length} links to look at`);
+  }
   console.log(summary(loaded));
   if (command === 'check') return console.log('The trace is valid.');
   if (command === 'build' || command === 'export') {
     const out = v.out ?? (command === 'build' ? 'trace.swarm.json' : 'trace.html');
     writeFileSync(out, command === 'build' ? JSON.stringify(trace) + '\n' : exportPage(trace));
-    return console.log(`Wrote ${out}`);
+    console.log(`Wrote ${out}`);
+    const notes = out.replace(/(\.swarm)?\.json$/, '') + '.annotations.json';
+    if (command === 'build' && trace.unsettled?.length && !v.annotations && !existsSync(notes)) {
+      writeFileSync(notes, JSON.stringify(draft(trace), null, 2) + '\n');
+      console.log(`Wrote ${notes}, a draft with the open links. Set each to "confirmed" or "removed", then pass it with -a.`);
+    }
+    return;
   }
   const serving = await visit(trace, !!v.watch);
   if (!v.watch) return;

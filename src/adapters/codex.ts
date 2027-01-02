@@ -5,9 +5,11 @@ import { isObject, list, obj, parseJson, str, textOf, time, toolTurn, TurnList }
 import type { Json } from './shared.ts';
 
 const CONTEXT = /^\s*(<(environment_context|user_instructions|permissions|skills_instructions|turn_aborted|INSTRUCTIONS)|# AGENTS\.md instructions)/;
-const FAILED = /\bexit(?:ed with)?[ _]code["\s:=]*-?[1-9]\d*\b|^Script failed/m;
+const FAILED = /\bexit(?:ed with)?[ _]code["\s:=]*-?[1-9]\d*\b|^Script failed|^collab \w+ failed|^live agent path .* not found/m;
 
 const SEALED = /gAAAAA[\w=.-]{40,}/g;
+/** The provider encrypts messages between agents. Both ends keep the same sealed text, which makes it an id. */
+const sealed = (text: string) => text.match(SEALED)?.[0];
 const INNER_COMMAND = /exec_command\(\{[\s\S]*?cmd:\s*(["'`])((?:\\[\s\S]|(?!\1)[\s\S])*)\1/;
 
 /** What Codex writes above the output of a command. */
@@ -46,8 +48,10 @@ function read(file: SourceFile): RecordedSession[] {
 
   function activity(item: Json) {
     const thread = str(item.agent_thread_id);
-    if (item.type !== 'SubAgentActivity' || item.kind !== 'started' || !thread) return;
+    if (item.type !== 'SubAgentActivity' || !thread) return;
     const agentPath = str(item.agent_path);
+    if (item.kind === 'interacted') for (const sent of turns.call(str(item.id))?.sent ?? []) sent.session = thread;
+    if (item.kind !== 'started') return;
     if (agentPath) threads.set(agentPath, thread);
     started.push({ session: thread, call: str(item.id), name: agentPath?.split('/').at(-1)?.replace(/_/g, ' ') });
   }
@@ -65,7 +69,7 @@ function read(file: SourceFile): RecordedSession[] {
       const sender = threads.get(author);
       const body = text.includes('Payload:\n') ? text.slice(text.indexOf('Payload:\n') + 9) : text;
       const final = /Message Type: FINAL_ANSWER/.test(text);
-      turns.add({ kind: 'received', title: `From ${author.split('/').at(-1)?.replace(/_/g, ' ') || 'another agent'}`, input: body, time: at, ...(sender && final && { resultOf: [sender] }) });
+      turns.add({ kind: 'received', title: `From ${author.split('/').at(-1)?.replace(/_/g, ' ') || 'another agent'}`, input: body, time: at, arrived: sealed(JSON.stringify(p.content)), ...(sender && final && { reports: [{ session: sender, text: body }] }) });
     } else if (type.endsWith('_call') && type !== 'agent_message') {
       const tool = str(p.name) ?? type.replace(/_call$/, '');
       const raw = p.arguments ?? p.input ?? p.action ?? p.query;
@@ -75,9 +79,10 @@ function read(file: SourceFile): RecordedSession[] {
       if (command) turn.title = firstLine(command.replace(/\\n/g, '\n').replace(/\\(["'`])/g, '$1'));
       if (tool === 'spawn_agent') turn.title = `spawn agent: ${str(obj(parseJson(String(args))).task_name)?.replace(/_/g, ' ') ?? 'unnamed'}`;
       if (tool === 'send_message' || tool === 'followup_task') {
-        const to = str(obj(typeof args === 'string' ? parseJson(args) : args).target) ?? '';
-        turn.sentTo = [threads.get(to) ?? threads.get(`${path}/${to}`) ?? to];
+        const { target, message } = obj(typeof raw === 'string' ? parseJson(raw) : raw), to = str(target) ?? '', text = str(message) ?? '', id = sealed(text);
+        turn.sent = [{ session: threads.get(to) ?? threads.get(`${path}/${to}`), ...(id ? { id } : { text }) }];
       }
+      if (sealed(JSON.stringify(raw ?? ''))) delete turn.tasks;
       turns.add(turn);
     } else if (type.endsWith('_output')) {
       const text = type === 'tool_search_output' ? list(p.tools).map(t => str(obj(t).name)).filter(Boolean).join('\n') : textOf(typeof p.output === 'string' || Array.isArray(p.output) ? p.output : obj(p.output).content);

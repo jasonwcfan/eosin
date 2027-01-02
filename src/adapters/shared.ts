@@ -97,8 +97,12 @@ export function toolTurn(tool: string, args: unknown, more: Partial<RecordedTurn
   const main = ['description', 'command', 'cmd', 'script', 'file_path', 'path', 'query', 'pattern', 'url', 'goal', 'task', 'message', 'text', 'prompt'].map(k => a[k]).find(v => typeof v === 'string' || Array.isArray(v)) ?? Object.values(a).find(v => typeof v === 'string');
   const said = firstLine(main !== undefined && main === script ? commandLine(script) : Array.isArray(main) ? main.filter(x => typeof x === 'string').join(' ') : str(main) ?? (typeof value === 'string' ? value : ''), 76);
   const label = spoken(tool);
-  return { kind: kindOf(tool), tool, title: a.description && said ? said : said ? `${label}: ${said}` : label, input: argumentsText(value), ...more };
+  const kind = kindOf(tool), tasks = kind === 'subagent' ? tasksIn(a) : [];
+  return { kind, tool, title: a.description && said ? said : said ? `${label}: ${said}` : label, input: argumentsText(value), ...(tasks.length && { tasks }), ...more };
 }
+
+/** The tasks a call hands to the agents it starts. */
+const tasksIn = (a: Json): string[] => [...['prompt', 'task', 'goal', 'message'].map(k => str(a[k])), ...list(a.tasks).flatMap(t => (typeof t === 'string' ? [t] : tasksIn(obj(t))))].filter(t => t !== undefined);
 
 /** Collects tool calls and matches each result to its call, also when results come back late or out of order. */
 export class TurnList {

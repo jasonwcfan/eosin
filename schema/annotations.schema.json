@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/jasonwcfan/eosin/main/schema/annotations.schema.json",
   "title": "Eosin annotations",
-  "description": "What a person or an agent adds to a swarm trace: names, groups, messages and violations.",
+  "description": "What a person or an agent adds to a swarm trace: names, groups, messages, links and violations.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -34,7 +34,7 @@
             "type": "string"
           },
           "startedBy": {
-            "$ref": "#/$defs/ref",
+            "$ref": "#/$defs/openRef",
             "description": "The turn of another session that started this one."
           }
         },
@@ -45,6 +45,13 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/message"
+      }
+    },
+    "links": {
+      "type": "array",
+      "description": "Decisions about single links. `eosin links` writes the ones that the recordings leave open.",
+      "items": {
+        "$ref": "#/$defs/linkNote"
       }
     },
     "violations": {
@@ -194,6 +201,66 @@
         "id",
         "title",
         "steps"
+      ],
+      "additionalProperties": false
+    },
+    "openRef": {
+      "type": "object",
+      "description": "One session, and one of its turns if it is known.",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The id of a session, or its name when no other session has the same one."
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false
+    },
+    "linkNote": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The id of the open link this answers. Keep it when you correct `from` or `to`. Leave it out for a link of your own."
+        },
+        "kind": {
+          "enum": [
+            "start",
+            "message"
+          ],
+          "description": "`start`: the turn `from` started the session `to`. `message`: the turn `from` sent what the turn `to` read."
+        },
+        "status": {
+          "enum": [
+            "unsettled",
+            "confirmed",
+            "removed"
+          ],
+          "description": "Only confirmed links show on the map. `removed` also takes away a link that the recording states."
+        },
+        "from": {
+          "$ref": "#/$defs/ref"
+        },
+        "to": {
+          "$ref": "#/$defs/openRef",
+          "description": "A message needs the turn that read it. A start only needs the session."
+        },
+        "why": {
+          "type": "string",
+          "description": "What is known about it. Eosin writes here what the recording leaves open."
+        }
+      },
+      "required": [
+        "kind",
+        "status",
+        "from",
+        "to"
       ],
       "additionalProperties": false
     }

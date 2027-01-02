@@ -26,7 +26,7 @@ A swarm trace is one JSON file that holds everything a group of agents did over 
 }
 ```
 
-**Sessions.** One session is one agent at work. Subagents are sessions like any other, with `startedBy` pointing at the turn that started them. A session that went on from an earlier one, such as a fork or a resumed conversation, has `continues` and holds only its own turns.
+**Sessions.** One session is one agent at work. Subagents are sessions like any other, with `startedBy` pointing at the turn that started them. Without a `turn`, it says only which agent did. A session that went on from an earlier one, such as a fork or a resumed conversation, has `continues` and holds only its own turns.
 
 **Turns.** One turn is one tool call with its result, one message that came in, or one text the agent wrote. They count from 1. A call and its result are one turn because that is how people read them.
 
@@ -43,5 +43,7 @@ A swarm trace is one JSON file that holds everything a group of agents did over 
 `at` is when the turn began, and `durationMs` how long it took until its result was there, thinking included. Leave both out when they are unknown. `failed` means that the tool itself reported an error.
 
 **Messages.** Each joins the turn that sent something with the turn in which another agent first read it.
+
+**Unsettled links.** `unsettled` lists what the recordings leave open, each with the likely match and the reason. The viewer does not show them. See [annotations.md](annotations.md#links).
 
 **Violations.** See [annotations.md](annotations.md). They can be part of the trace or come from a file of their own.

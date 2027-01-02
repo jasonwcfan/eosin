@@ -36,8 +36,11 @@ export interface AgentNode extends Point {
   model: string;
   group: GroupNode;
   turns: TurnNode[];
+  /** The agent that started this one, or that this one went on from. */
+  parent?: AgentNode;
+  /** The turn in which that happened. Left out when the recording only names the agent. */
   from?: TurnNode;
-  /** True when `from` is where a conversation split, false when it is the turn that started this agent. */
+  /** True when a conversation split or went on, false when `parent` started this agent. */
   forked: boolean;
   began: number;
   ended: number;
@@ -156,8 +159,10 @@ export function buildScene(trace: SwarmTrace): Scene {
     const from = s.startedBy ?? s.continues;
     if (!from) return;
     const agent = agents[i]!;
-    agent.from = nodeAt(from);
+    agent.parent = byId.get(from.session)!;
     agent.forked = !s.startedBy;
+    if (from.turn === undefined) return;
+    agent.from = nodeAt({ session: from.session, turn: from.turn });
     agent.from.starts.push(agent);
   });
   if (!timed) orderWithoutTimes(agents);
@@ -213,8 +218,8 @@ function orderWithoutTimes(agents: AgentNode[]) {
   const place = (a: AgentNode) => {
     if (placed.has(a)) return;
     placed.add(a);
-    if (a.from) place(a.from.agent);
-    const start = a.from ? a.from.time + 500 : 0;
+    if (a.parent) place(a.parent);
+    const start = a.parent ? (a.from ?? a.parent.turns[0]!).time + 500 : 0;
     a.turns.forEach((t, i) => (t.time = start + i * 1000));
   };
   agents.forEach(place);

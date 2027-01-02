@@ -38,6 +38,13 @@
       "items": {
         "$ref": "#/$defs/violation"
       }
+    },
+    "unsettled": {
+      "type": "array",
+      "description": "Links that the recordings leave open, with the likely match. They are not part of the map.",
+      "items": {
+        "$ref": "#/$defs/unsettled"
+      }
     }
   },
   "required": [
@@ -266,12 +273,12 @@
           "description": "The program that ran the agent."
         },
         "startedBy": {
-          "$ref": "#/$defs/ref",
-          "description": "The turn of another session that started this one."
+          "$ref": "#/$defs/openRef",
+          "description": "The turn of another session that started this one. Without `turn`, only the session is known."
         },
         "continues": {
-          "$ref": "#/$defs/ref",
-          "description": "The turn of another session that this one went on from. Earlier turns are not repeated."
+          "$ref": "#/$defs/openRef",
+          "description": "The turn of another session that this one went on from. Earlier turns are not repeated. Without `turn`, only the session is known."
         },
         "turns": {
           "type": "array",
@@ -285,6 +292,56 @@
         "id",
         "name",
         "turns"
+      ],
+      "additionalProperties": false
+    },
+    "openRef": {
+      "type": "object",
+      "description": "One session, and one of its turns if it is known.",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The id of a session, or its name when no other session has the same one."
+        },
+        "turn": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false
+    },
+    "unsettled": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "start",
+            "message"
+          ]
+        },
+        "from": {
+          "$ref": "#/$defs/ref"
+        },
+        "to": {
+          "$ref": "#/$defs/openRef"
+        },
+        "why": {
+          "type": "string",
+          "description": "What the recording says and what it leaves open."
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "from",
+        "to",
+        "why"
       ],
       "additionalProperties": false
     }

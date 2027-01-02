@@ -232,10 +232,11 @@ export class Painter {
     const shown = new Set(visible);
     g.lineCap = 'round';
     for (const a of v.scene.agents) {
-      if (!a.from || a.began > v.time) continue;
-      const parent = a.from.agent;
-      if (over && (!shown.has(parent) || s < 3)) continue;
-      const start = { x: a.from.x, y: v.bend > 0.5 ? a.from.y + (s >= CARDS ? 0.46 : 0.56) : a.from.foot };
+      const { parent, from } = a;
+      if (!parent || a.began > v.time) continue;
+      if (over && (!from || !shown.has(parent) || s < 3)) continue;
+      // Without a known turn the curve comes out from under the box, so that it points at none.
+      const start = !from ? { x: parent.x, y: parent.y } : { x: from.x, y: v.bend > 0.5 ? from.y + (s >= CARDS ? 0.46 : 0.56) : from.foot };
       const whole = arc(start, a, a.seed % 2 ? 1 : -1);
       let lo = 0, hi = 1;
       for (let i = 0; i < 12; i++) {
@@ -296,9 +297,9 @@ export class Painter {
     if (v.bend > 0.9 && room > 56) {
       const line = base + 21;
       this.font(12.5, 500);
-      const text = this.clip(a.from ? this.origin(a) : [a.role, a.model].filter(Boolean).join(', ') || count(a.turns.length, 'turn'), right - x - pad);
+      const text = this.clip(a.parent ? this.origin(a) : [a.role, a.model].filter(Boolean).join(', ') || count(a.turns.length, 'turn'), right - x - pad);
       g.globalAlpha *= Math.min(1, (v.bend - 0.9) * 10);
-      g.fillStyle = a.from ? LEAF : MUTE;
+      g.fillStyle = a.parent ? LEAF : MUTE;
       g.fillText(text, x + pad, line);
       if (a.from && v.level !== 'swarm') this.hits.push({ x, y: line - 24, w: g.measureText(text).width + pad * 2, h: 36, turn: a.from });
       const most = Math.min(5, Math.floor((y + room - line - 14) / 18.5));
@@ -320,7 +321,7 @@ export class Painter {
     return a.task.lines;
   }
   private origin(a: AgentNode) {
-    return `${a.forked ? 'Went on from' : 'Started by'} ${a.from!.agent.name}, turn ${number(a.from!)}`;
+    return `${a.forked ? 'Went on from' : 'Started by'} ${a.parent!.name}${a.from ? `, turn ${number(a.from)}` : ''}`;
   }
 
   private session(a: AgentNode) {
@@ -407,12 +408,12 @@ export class Painter {
     g.fillStyle = INK;
     g.fillText(this.clip(a.name, w), left, y);
     y += 22;
-    if (a.from) {
+    if (a.parent) {
       this.font(13, 600);
       g.fillStyle = MINT;
       const text = this.clip('↑ ' + this.origin(a), w);
       g.fillText(text, left, y);
-      this.hits.push({ x: left - 8, y: y - 28, w: g.measureText(text).width + 16, h: 44, turn: a.from });
+      if (a.from) this.hits.push({ x: left - 8, y: y - 28, w: g.measureText(text).width + 16, h: 44, turn: a.from });
     } else {
       this.font(13, 400);
       g.fillStyle = MUTE;

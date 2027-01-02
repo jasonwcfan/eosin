@@ -100,6 +100,6 @@ export function turnHtml(scene: Scene, t: TurnNode, story: Story | undefined): s
       <h2>${esc(turn.title)}</h2>${marked}
       ${words('Thinking', turn.thinking)}${words(message ? 'Message' : 'Input', turn.input, !message)}${words('Result', turn.output, true)}
       ${hops('Reads', t.reads)}${hops('Read by', t.readBy)}
-      ${t.starts.length ? `<h3>Started</h3>${list(t.starts.map(a => row(scene, a.turns[0]!, a.name)))}` : ''}${t.index === 0 && agent.from ? `<h3>${agent.forked ? 'Went on from' : 'Started by'}</h3>${list([row(scene, agent.from, agent.from.turn.title)])}` : ''}
+      ${t.starts.length ? `<h3>Started</h3>${list(t.starts.map(a => row(scene, a.turns[0]!, a.name)))}` : ''}${t.index === 0 && agent.parent ? `<h3>${agent.forked ? 'Went on from' : 'Started by'}</h3>${list([agent.from ? row(scene, agent.from, agent.from.turn.title) : row(scene, agent.parent.turns[0]!, agent.parent.name, 'The recording does not say in which turn')])}` : ''}
     </article></div>`;
 }

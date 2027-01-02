@@ -13,6 +13,12 @@ export interface TurnRef {
   turn: number;
 }
 
+/** Points at a session, and at one of its turns if that is known. */
+export interface SessionRef {
+  session: string;
+  turn?: number;
+}
+
 export interface Turn {
   kind: TurnKind;
   /** When the turn began, ISO 8601. Left out when the source recorded no times. */
@@ -39,10 +45,10 @@ export interface Session {
   model?: string;
   /** The program that ran the agent, such as `claude-code`. */
   harness?: string;
-  /** The turn of another session that started this one. */
-  startedBy?: TurnRef;
-  /** The turn of another session that this one went on from. Earlier turns are not repeated here. */
-  continues?: TurnRef;
+  /** The turn of another session that started this one. Without `turn`, only the session is known. */
+  startedBy?: SessionRef;
+  /** The turn of another session that this one went on from. Earlier turns are not repeated here. Without `turn`, only the session is known. */
+  continues?: SessionRef;
   turns: Turn[];
 }
 
@@ -50,6 +56,33 @@ export interface Session {
 export interface Message {
   from: TurnRef;
   to: TurnRef;
+}
+
+/**
+ * A link that a recording leaves open. `from` and `to` are the likely match, never more than that:
+ * the viewer does not show it until the annotations confirm it.
+ */
+export interface UnsettledLink {
+  /** Stays the same when the trace is built again. */
+  id: string;
+  /** `start`: the turn `from` started the session `to`. `message`: the turn `from` sent what the turn `to` read. */
+  kind: 'start' | 'message';
+  from: TurnRef;
+  to: SessionRef;
+  /** What the recording says and what it leaves open. */
+  why: string;
+}
+
+/** A decision about one link. The draft that Eosin writes holds unsettled ones to look at. */
+export interface LinkNote {
+  /** The id of the unsettled link this answers. Not needed for a link of your own. */
+  id?: string;
+  kind: 'start' | 'message';
+  /** Only `confirmed` links show. `removed` also takes away one that the recording states. */
+  status: 'unsettled' | 'confirmed' | 'removed';
+  from: TurnRef;
+  to: SessionRef;
+  why?: string;
 }
 
 export interface ViolationStep extends TurnRef {
@@ -88,15 +121,19 @@ export interface SwarmTrace {
   sessions: Session[];
   messages: Message[];
   violations: Violation[];
+  /** Links the recordings leave open, for `eosin links`. */
+  unsettled?: UnsettledLink[];
 }
 
 /** What a person or an agent adds to a trace at setup. */
 export interface Annotations {
+  $schema?: string;
   title?: string;
   description?: string;
   sessions?: Record<string, Partial<Pick<Session, 'name' | 'role' | 'group' | 'model' | 'startedBy'>>>;
   messages?: Message[];
+  links?: LinkNote[];
   violations?: Violation[];
 }
 
-export const turnRef = (r: TurnRef) => `${r.session} turn ${r.turn}`;
+export const turnRef = (r: SessionRef) => (r.turn === undefined ? r.session : `${r.session} turn ${r.turn}`);

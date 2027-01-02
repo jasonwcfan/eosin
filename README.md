@@ -59,7 +59,7 @@ To try it without installing anything, run `npx eosin demo`.
 | Hermes Agent | `~/.hermes/state.db`, or the output of `hermes sessions export` | `hermes` |
 | Open-weight models, your own agent loop | Chat messages in the OpenAI, Anthropic or ShareGPT form, as JSON or JSONL | `chat` |
 
-Eosin guesses the format and finds subagents where their tool puts them. One trace can combine several folders and several tools. Pass the smallest folder that holds the whole run.
+Eosin recognizes the format and finds subagents where their tool puts them. One trace can combine several folders and several tools. Pass the smallest folder that holds the whole run.
 
 For chat messages, include timestamps if you can: bar heights, replay and the list of slow turns depend on them. [docs/adapters.md](docs/adapters.md) shows the expected form and how to add another format.
 
@@ -119,6 +119,8 @@ In the annotations file, each **step** is one turn and each **link** says which 
 
 A detector only has to write this file to work with Eosin. `eosin check` reports mistakes in it, including quotes that do not appear in the turn they point to.
 
+Eosin does not guess who started or wrote to whom either. The map shows only links that the recordings prove. What they leave open goes into a draft of this file, each with its likely match, for you or your agent to confirm, correct or remove.
+
 The same file can name agents, group them into teams, and add messages that the recordings miss, such as those sent through Slack or a queue. On a large swarm, names and groups do the most to make the map readable. See [docs/annotations.md](docs/annotations.md).
 
 ## Common commands
@@ -156,7 +158,7 @@ This removes only the words you list, so read the result before you send it to a
 ## Documentation
 
 - [AGENTS.md](AGENTS.md): full setup guide for coding agents, and a tour of the code
-- [docs/annotations.md](docs/annotations.md): names, groups, messages and violations ([schema](schema/annotations.schema.json), [example](examples/release-notes.annotations.json))
+- [docs/annotations.md](docs/annotations.md): names, groups, messages, links and violations ([schema](schema/annotations.schema.json), [example](examples/release-notes.annotations.json))
 - [docs/adapters.md](docs/adapters.md): supported formats, and how to add one
 - [docs/format.md](docs/format.md): the swarm trace format, which any program can write ([schema](schema/swarm-trace.schema.json))
 

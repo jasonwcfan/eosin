@@ -32,6 +32,27 @@ test('build, check, show and export', async () => {
   assert.equal((await eosin('show', 'run.swarm.json', '--search', 'halvorsen')).out.trim().split('\n').length, 7);
 });
 
+test('build writes open links into a draft, and never over a file that exists', async () => {
+  const say = (role: string, content: string, more = {}) => ({ role, content, ...more });
+  const call = (id: string) => ({ tool_calls: [{ id, function: { name: 'delegate_task', arguments: '{"task":"Count"}' } }] });
+  writeFileSync(join(folder, 'twins.jsonl'), [
+    { id: 'lead', messages: [say('user', 'Go'), say('assistant', '', call('1')), say('assistant', '', call('2'))] },
+    { id: 'worker', parent_id: 'lead', messages: [say('user', 'Count'), say('assistant', 'Three')] },
+  ].map(r => JSON.stringify(r)).join('\n'));
+  const built = await eosin('build', 'twins.jsonl', '-o', 'twins.swarm.json');
+  assert.match(built.out, /1 link could not be settled[\s\S]*Wrote twins\.annotations\.json/, built.err);
+  assert.match((await eosin('links', 'twins.swarm.json')).out, /start:worker\n {2}likely {2}twins 1 \(lead turn 3\)/);
+  const path = join(folder, 'twins.annotations.json'), text = readFileSync(path, 'utf8');
+  const settled = text.replace('"unsettled"', '"confirmed"').replace('"turn": 3', '"turn": 2');
+  writeFileSync(path, settled);
+  assert.doesNotMatch((await eosin('build', 'twins.jsonl', '-o', 'twins.swarm.json')).out, /Wrote twins\.annotations/);
+  assert.equal((await eosin('links', 'twins.swarm.json', '-o', 'twins.annotations.json')).code, 0);
+  assert.equal(readFileSync(path, 'utf8'), settled);
+  assert.match((await eosin('show', 'twins.swarm.json')).out, /started by lead$/m);
+  const after = await eosin('show', 'twins.swarm.json', '-a', 'twins.annotations.json');
+  assert.match(after.out, /started by lead turn 2/, after.err);
+});
+
 test('a ~ that the shell left alone means the home folder', async () => {
   copyFileSync(run, join(folder, 'home.jsonl'));
   const { stdout } = await promisify(execFile)(process.execPath, [cli, 'show', '~/home.jsonl'], { env: { ...process.env, HOME: folder } });

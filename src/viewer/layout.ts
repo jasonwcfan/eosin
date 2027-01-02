@@ -99,8 +99,8 @@ export function layOut(scene: Scene, width: number, height: number): Layout {
     a.gridH = HEAD + 0.5 + Math.ceil(a.turns.length / a.cols) * ROW;
   }
   const sizeOf = (a: AgentNode, share: number) => {
-    const w = ((a.from ? 84 : 150) * slim + 60 * Math.sqrt(Math.min(1, a.turns.length / 260))) * share;
-    return { w, h: Math.max(Math.min(25, w * 0.6), (a.from ? 40 : 66) * Math.sqrt(slim) * share) };
+    const w = ((a.parent ? 84 : 150) * slim + 60 * Math.sqrt(Math.min(1, a.turns.length / 260))) * share;
+    return { w, h: Math.max(Math.min(25, w * 0.6), (a.parent ? 40 : 66) * Math.sqrt(slim) * share) };
   };
   let share = 1.7;
   const covered = () => agents.reduce((sum, a) => sum + sizeOf(a, share).w * sizeOf(a, share).h, 0) / (width * height);
@@ -200,7 +200,7 @@ function place(agents: AgentNode[], boxes: Map<AgentNode, Box>, aspect: number, 
   const inside = new Set(agents);
   const area = agents.reduce((sum, a) => sum + boxes.get(a)!.w * boxes.get(a)!.h, 0);
   const w = bounds?.w ?? Math.sqrt(area * aspect * 1.3), h = bounds?.h ?? w / aspect;
-  const parent = (a: AgentNode) => (a.from && inside.has(a.from.agent) ? a.from.agent : undefined);
+  const parent = (a: AgentNode) => (a.parent && inside.has(a.parent) ? a.parent : undefined);
   const roots = agents.filter(a => !parent(a));
   const done = new Set<AgentNode>();
   const start = (a: AgentNode) => {

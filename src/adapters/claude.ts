@@ -4,7 +4,18 @@ import { isObject, list, obj, str, textOf, time, toolTurn, TurnList } from './sh
 import type { Json } from './shared.ts';
 
 const INJECTED = /^\s*<(local-command-|command-name|command-message|system-reminder|bash-(input|stdout|stderr))/;
-const FROM_AGENT = /<task-id>([^<]+)<\/task-id>|<(?:agent|teammate)-message (?:from|teammate_id)="([^"]+)"/;
+/** An agent in the background has stopped and hands over its last message. */
+const NOTICE = /<task-notification>[\s\S]*?<task-id>([^<]+)<\/task-id>/;
+const RESULT = /<result>([\s\S]*)<\/result>/;
+/** What Claude Code writes around a message from another agent. */
+const WRAPPED = [/^The coordinator sent a message while you were working:\n([\s\S]*?)\n\nAddress this before completing your current task\.\s*$/, /<(?:agent|teammate)-message [^>]*>\n?([\s\S]*?)\n?<\/(?:agent|teammate)-message>/];
+
+/** A report that the lead waited for stands in a frame, with every line indented by two spaces. */
+const FRAME = /^\[Subagent hand-back\][\s\S]*? The report follows:\n/;
+const reported = (text: string) => {
+  const bare = text.replace(/\n?agentId: \S+ \(use SendMessage[\s\S]*$/, '');
+  return FRAME.test(bare) ? bare.replace(FRAME, '').replace(/^ {2}/gm, '') : bare;
+};
 
 const isLine = (r: unknown): r is Json => isObject(r) && (r.type === 'user' || r.type === 'assistant') && isObject(r.message);
 
@@ -31,11 +42,13 @@ function read(file: SourceFile): RecordedSession[] {
     if (group) group.push(r);
     else groups.set(id ?? main, [r]);
   }
-  return [...groups].map(([id, records]) => session(id, records, file, id === main ? undefined : main, lines));
+  return [...groups].map(([id, records]) => session(id, records, file, main, lines));
 }
 
-function session(id: string, records: Json[], file: SourceFile, parent: string | undefined, all: Json[]): RecordedSession {
+function session(id: string, records: Json[], file: SourceFile, main: string, all: Json[]): RecordedSession {
+  const parent = id === main ? undefined : main;
   const turns = new TurnList();
+  const started: NonNullable<RecordedSession['started']> = [];
   let model: string | undefined, name: string | undefined;
   for (const r of records) {
     name = str(r.customTitle) ?? str(r.agentName) ?? name ?? str(r.aiTitle);
@@ -43,7 +56,7 @@ function session(id: string, records: Json[], file: SourceFile, parent: string |
     if (r.type === 'attachment') {
       const queued = obj(r.attachment);
       const text = queued.type === 'queued_command' ? textOf(queued.prompt) : '';
-      if (text) incoming(text, at);
+      if (text) incoming(text, at, obj(queued.origin));
       continue;
     }
     if (!isLine(r)) continue;
@@ -57,7 +70,7 @@ function session(id: string, records: Json[], file: SourceFile, parent: string |
         else if (block.type === 'text' && str(block.text)?.trim()) turns.add({ kind: 'note', input: str(block.text), time: at });
         else if (typeof block.type === 'string' && block.type.endsWith('tool_use')) {
           const input = obj(block.input), tool = str(block.name) ?? 'tool';
-          turns.add(toolTurn(tool, input, { call: str(block.id), time: at, ...(tool === 'SendMessage' && { kind: 'sent', sentTo: [str(input.to) ?? ''] }) }));
+          turns.add(toolTurn(tool, input, { call: str(block.id), time: at, ...(tool === 'SendMessage' && { kind: 'sent', sent: [{ session: input.to === 'main' ? main : str(input.to), text: str(input.message) }] }) }));
         } else if (typeof block.type === 'string' && block.type.endsWith('tool_result')) turns.result(str(block.tool_use_id), textOf(block.content), at);
       }
       continue;
@@ -68,17 +81,28 @@ function session(id: string, records: Json[], file: SourceFile, parent: string |
       const call = str(block.tool_use_id), detail = obj(r.toolUseResult), child = str(detail.agentId);
       turns.result(call, textOf(block.content), at, block.is_error === true);
       const turn = turns.call(call);
-      if (turn && child && detail.status === 'completed') turn.resultOf = [child];
+      if (!turn) continue;
+      if (child && turn.kind === 'subagent') started.push({ session: child, call });
+      if (child && detail.status === 'completed') turn.reports = [{ session: child, text: reported(textOf(detail.content ?? block.content)) }];
+      // In stream output the subagent stands in the same file, under the id of the call.
+      if (!child && call && turn.kind === 'subagent') turn.reports = [{ session: call, text: reported(textOf(block.content)) }];
+      if (turn.sent) {
+        // The name a message was sent to can change hands. The answer holds the id of the agent that got it.
+        const reached = str(detail.resumedAgentId) ?? str(obj(detail.pin).id);
+        if (reached && turn.sent[0]!.session !== main) turn.sent[0]!.session = reached;
+        if (detail.success === false || /^\s*\{"success":\s*false/.test(turn.output ?? '')) turn.failed = true;
+      }
     }
-    if (r.isMeta === true || r.isCompactSummary === true) continue;
+    const origin = obj(r.origin), fromAgent = origin.kind === 'coordinator' || origin.kind === 'peer';
+    if ((r.isMeta === true && !fromAgent) || r.isCompactSummary === true) continue;
     const text = typeof message.content === 'string' ? message.content : textOf(list(message.content).filter(b => obj(b).type !== 'tool_result'));
-    if (text.trim() && !INJECTED.test(text)) incoming(text, at);
+    if (text.trim() && !INJECTED.test(text)) incoming(text, at, origin);
   }
 
-  function incoming(text: string, at: number | undefined) {
-    const from = FROM_AGENT.exec(text);
-    const sender = from?.[1] ?? from?.[2];
-    turns.add({ kind: sender || parent ? 'received' : 'prompt', input: text, time: at, ...(sender && { resultOf: [sender] }) });
+  function incoming(text: string, at: number | undefined, origin: Json) {
+    const agent = NOTICE.exec(text)?.[1], report = agent && RESULT.exec(text)?.[1];
+    const message = str(origin.body) ?? WRAPPED.map(w => w.exec(text)?.[1]).find(m => m !== undefined);
+    turns.add({ kind: agent || message !== undefined || parent ? 'received' : 'prompt', input: text, time: at, ...(message !== undefined && { message }), ...(agent && report && { reports: [{ session: agent, text: reported(report) }] }) });
   }
 
   const meta = obj(file.sibling(file.path.replace(/\.jsonl$/, '.meta.json').split(/[\\/]/).at(-1)!));
@@ -87,6 +111,7 @@ function session(id: string, records: Json[], file: SourceFile, parent: string |
     id,
     harness: 'claude-code',
     turns: turns.finish(),
+    started,
     ...(model && { model }),
     ...((str(meta.description) ?? name) && { name: str(meta.description) ?? name }),
     ...(str(meta.agentType) && { role: str(meta.agentType) }),

@@ -45,6 +45,15 @@ test('a trace without times still plays in a sensible order', () => {
   assert.ok(scene.agents[0]!.began > scene.agents[1]!.turns[2]!.time);
 });
 
+test('an agent whose start is not settled belongs to its parent but to none of its turns', () => {
+  const trace = one(2);
+  trace.sessions[0]!.startedBy = { session: 's1' };
+  const scene = buildScene(trace), [child, parent] = scene.agents;
+  assert.deepEqual([child!.parent, child!.from], [parent, undefined]);
+  assert.ok(parent!.turns.every(t => !t.starts.length));
+  assert.match(turnHtml(scene, child!.turns[0]!, undefined), /does not say in which turn/);
+});
+
 test('failures, slow turns and search', async () => {
   const scene = buildScene(await example()), insight = insightOf(scene);
   assert.deepEqual(insight.tools, [['search_tickets', 1]]);

@@ -1,4 +1,4 @@
-import type { RecordedSession } from '../recording.ts';
+import type { RecordedSession, RecordedTurn, Report } from '../recording.ts';
 import type { Adapter } from './adapter.ts';
 import { chatTurns } from './chat.ts';
 import { isObject, list, obj, parseJson, str } from './shared.ts';
@@ -23,13 +23,38 @@ function session(r: Json): RecordedSession {
   return {
     id: String(r.id),
     harness: 'hermes-agent',
-    turns: chatTurns(list(r.messages), child),
+    turns: delegations(chatTurns(list(r.messages), child)),
     ...(str(r.title) && { name: str(r.title) }),
     ...(child && { role: 'subagent' }),
     ...(str(r.model) && { model: str(r.model) }),
     ...(parent && { parent: { session: parent } }),
     ...(before && !child && { fork: { session: before } }),
   };
+}
+
+/** A finished delegation comes back as a user message, or as the answer of the call when that waited for it. */
+const DELIVERED = /^\[ASYNC DELEGATION (?:BATCH )?COMPLETE — (\S+)\]/;
+const TASK = /^--- \S+ TASK \d+\/\d+:? ?([\s\S]*?)  \(status=.*\) ---$/m;
+const TRANSCRIPT = /\nFull live transcript \(complete tool\/assistant trace\): .*\s*$/;
+
+/** Hermes names the call a report belongs to, but not the session that wrote it. */
+function delegations(turns: RecordedTurn[]): RecordedTurn[] {
+  const calls = new Map<string, string | undefined>();
+  for (const turn of turns) {
+    if (turn.tool === 'delegate_task') {
+      const answer = obj(parseJson(turn.output ?? '')), id = str(answer.delegation_id);
+      if (id) calls.set(id, turn.call);
+      const reports = list(answer.results).flatMap((r): Report[] => (str(obj(r).summary) ? [{ text: str(obj(r).summary), call: turn.call }] : []));
+      if (reports.length) turn.reports = reports;
+    }
+    const text = turn.input ?? '', id = DELIVERED.exec(text)?.[1];
+    if (!id || (turn.kind !== 'prompt' && turn.kind !== 'received')) continue;
+    turn.kind = 'received';
+    const single = text.split('\n--- RESULT ---\n')[1];
+    const call = calls.get(id), parts = text.split(TASK).slice(1);
+    turn.reports = single !== undefined ? [{ text: single, task: /^Original goal: (.*)$/m.exec(text)?.[1], call }] : parts.flatMap((task, i) => (i % 2 ? [] : [{ text: parts[i + 1]!.replace(TRANSCRIPT, ''), task, call }]));
+  }
+  return turns;
 }
 
 function trajectory(r: Json, path: string, i: number): RecordedSession {

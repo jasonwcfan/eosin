@@ -90,7 +90,7 @@ function build(entries: Json[], id: string, reached: (entry: number, turns: numb
       }));
       subagents.push(...ran);
       const turn: RecordedTurn | undefined = turns.call(call);
-      if (turn && ran.length) turn.resultOf = ran.map(r => r.id);
+      if (turn && ran.length) turn.reports = ran.map(r => ({ session: r.id }));
     } else if (m.role === 'bashExecution') turns.add({ kind: 'action', tool: 'bash', input: str(m.command), output: str(m.output), time: at, failed: typeof m.exitCode === 'number' && m.exitCode !== 0 });
   }
 

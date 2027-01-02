@@ -1,4 +1,5 @@
 import { TraceError } from './check.ts';
+import { turnRef } from './trace.ts';
 import type { Session, SwarmTrace, Turn } from './trace.ts';
 
 export interface ShowOptions {
@@ -51,6 +52,6 @@ export function show(trace: SwarmTrace, { session, turn, search }: ShowOptions):
   const head = `${trace.title}: ${[count(trace.sessions.length, 'session'), count(trace.sessions.reduce((n, s) => n + s.turns.length, 0), 'turn'), count(trace.messages.length, 'message'), count(trace.violations.length, 'violation')].join(', ')}`;
   return [head, '', ...trace.sessions.map(s => {
     const from = s.startedBy ?? s.continues, failed = s.turns.filter(t => t.failed).length;
-    return [s.id, s.name !== s.id && s.name, count(s.turns.length, 'turn'), failed && `${failed} failed`, s.group, s.model, from && `${s.startedBy ? 'started by' : 'went on from'} ${from.session} turn ${from.turn}`].filter(Boolean).join('  ');
+    return [s.id, s.name !== s.id && s.name, count(s.turns.length, 'turn'), failed && `${failed} failed`, s.group, s.model, from && `${s.startedBy ? 'started by' : 'went on from'} ${turnRef(from)}`].filter(Boolean).join('  ');
   })].join('\n');
 }

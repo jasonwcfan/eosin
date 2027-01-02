@@ -55,9 +55,10 @@ These turn numbers are the ones you use in annotations and the ones people see i
 
 ### 5. Annotate it
 
-Write a second file, `run.annotations.json`. Every part is optional.
+Write a second file, `run.annotations.json`. Every part is optional. If step 3 left links open, `eosin build` has already begun this file with a draft of them: settle those first.
 
 - **Names and groups.** Give sessions short names and put agents that worked together into one `group`. This makes the biggest difference to how readable the map is.
+- **Open links.** The map shows only links that the recordings prove. Each entry in `links` with the status `unsettled` has a likely match and the reason why it is open. Read both turns with `eosin show`, then set `status` to `confirmed`, correct `from` or `to` and confirm, or set it to `removed`. Leave it `unsettled` if the turns do not settle it. If the file existed before, `eosin links run.swarm.json -o run.annotations.json` adds open links to it and keeps the rest.
 - **Messages.** Messages between agents are found when the recording says who sent them. If your agents talk through Slack, files or a queue, add those messages yourself: the turn that sent it and the turn that read it.
 - **Violations.** Eosin never looks for violations. Mark them only when the person asked for it, by the rules they gave you. If they gave none, ask which rules count. Mark what the turns show, not what you suspect.
 
@@ -116,11 +117,12 @@ npm run build      # dist/cli.js, dist/index.js, dist/viewer.html
 npm run demo       # the viewer with the sample swarm
 ```
 
-Recordings go through four stages: an adapter in `src/adapters` reads one format into turns (`RecordedSession`), `src/recording.ts` joins sessions into a `SwarmTrace` (who started whom, messages, names, times), `src/check.ts` validates it and adds annotations, and `src/viewer` draws it.
+Recordings go through four stages: an adapter in `src/adapters` reads one format into turns (`RecordedSession`), `src/recording.ts` joins sessions into a `SwarmTrace` (names, times, and with `src/links.ts` who started and wrote to whom), `src/check.ts` validates it and adds annotations, and `src/viewer` draws it.
 
 - `src/trace.ts` is the format. A change there also needs `schema/`, `src/check.ts` and `docs/format.md`.
 - `src/viewer` runs in a browser. `scene.ts` turns a trace into nodes, `layout.ts` places them, `view.ts` is the camera and what is selected, `draw.ts` paints, `pages.ts` is the HTML around the map, `main.ts` connects them to the page.
 - There are no runtime dependencies, and there should be none. Node runs the TypeScript directly, so only use syntax that can be stripped, and import with the `.ts` ending.
 - Pink means a violation and nothing else.
+- A link on the map is proven by the recording or confirmed by a person. Never add a rule that picks the closest, the latest or the most similar turn: that belongs in the draft.
 - Eosin shows violations and does not judge. Detection does not belong in this repository.
 - Never commit a real recording. Fixtures are invented or cleaned, see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,4 +1,4 @@
-import type { RecordedSession } from '../recording.ts';
+import type { RecordedSession, RecordedTurn } from '../recording.ts';
 import type { Adapter, SourceFile } from './adapter.ts';
 import { isObject, list, obj, str, textOf, time, toolTurn, TurnList } from './shared.ts';
 import type { Json } from './shared.ts';
@@ -13,6 +13,9 @@ export const grok: Adapter = {
   detect: file => file.records.slice(0, 5).some(r => isObject(r) && /session\/update$/.test(str(r.method) ?? '') && typeof updateOf(r).sessionUpdate === 'string'),
   read,
 };
+
+/** What Grok Build adds below the words of a subagent. */
+const META = /\s*<subagent_meta>[\s\S]*$/;
 
 const contentText = (content: unknown) =>
   list(content)
@@ -39,14 +42,19 @@ function read(file: SourceFile): RecordedSession[] {
   const child = summary.session_kind === 'subagent';
   const turns = new TurnList();
   const started: NonNullable<RecordedSession['started']> = [];
-  const spawning: { call: string; description?: string }[] = [];
+  /** The message that began the current round of the conversation. */
+  let opened: RecordedTurn | undefined;
   let model: string | undefined;
   let open: { type: string; text: string; at?: number } | undefined;
 
   const close = () => {
     if (open?.text.trim()) {
       if (open.type === 'agent_thought_chunk') turns.think(open.text);
-      else turns.add({ kind: open.type === 'agent_message_chunk' ? 'note' : child ? 'received' : 'prompt', input: open.text, time: open.at });
+      else {
+        const said = open.type === 'agent_message_chunk';
+        const turn = turns.add({ kind: said ? 'note' : child ? 'received' : 'prompt', input: open.text, time: open.at });
+        if (!said) opened ??= turn;
+      }
     }
     open = undefined;
   };
@@ -67,25 +75,48 @@ function read(file: SourceFile): RecordedSession[] {
       if (u.status === 'completed' || u.status === 'failed') {
         const { text, failed } = resultOf(u);
         turns.result(str(u.toolCallId), text, at, failed);
+        answered(u, text);
       }
-      const done = obj(u.rawOutput), turn = turns.call(str(u.toolCallId));
-      if (turn && done.type === 'SubagentCompleted' && str(done.subagent_id)) turn.resultOf = [str(done.subagent_id)!];
     } else if (type === 'subagent_spawned') {
-      const k = Math.max(0, spawning.findIndex(s => s.description === u.description));
-      const [from] = spawning.splice(k, 1);
-      const session = str(u.child_session_id);
-      if (session) started.push({ session, call: from?.call, name: str(u.description), role: str(u.subagent_type) });
+      const known = startOf(str(u.child_session_id));
+      if (known) Object.assign(known, { name: str(u.description), role: str(u.subagent_type) });
+    } else if (type === 'turn_completed') {
+      if (opened) opened.arrived = str(u.prompt_id);
+      opened = undefined;
     }
   }
   close();
+
+  function startOf(session: string | undefined) {
+    if (!session) return undefined;
+    const known = started.find(s => s.session === session) ?? { session };
+    if (!started.includes(known)) started.push(known);
+    return known;
+  }
+
+  /** Answers name the agents they are about. */
+  function answered(u: Json, text: string) {
+    const turn = turns.call(str(u.toolCallId)), raw = obj(u.rawOutput);
+    if (!turn) return;
+    if (turn.tool === 'spawn_subagent' && !turn.sent) {
+      const known = startOf(str(raw.subagent_id) ?? /^subagent_id: (\S+)$/m.exec(text)?.[1]);
+      if (known) known.call ??= turn.call;
+    }
+    if (turn.sent && raw.outcome === 'accepted') turn.sent[0]!.id = str(raw.message_id);
+    if (turn.sent && typeof raw.outcome === 'string' && raw.outcome !== 'accepted') turn.failed = true;
+    if (raw.type === 'SubagentCompleted' && str(raw.subagent_id)) turn.reports = [{ session: str(raw.subagent_id), text: str(raw.output) ?? '' }];
+    const results = raw.type === 'TaskOutput' ? [...list(obj(raw.MultiResult).results), raw.Result, raw.SingleResult, raw].map(obj) : [];
+    const reports = results.flatMap(r => (str(r.task_id) && r.status === 'completed' ? [{ session: str(r.task_id), text: (str(r.output) ?? '').replace(META, '') }] : []));
+    if (reports.length) turn.reports = reports;
+  }
 
   function call(u: Json, at: number | undefined) {
     const input = obj(u.rawInput), id = str(u.toolCallId);
     const wrapped = str(input.tool_name);
     const tool = str(obj(obj(u._meta)['x.ai/tool']).name) ?? str(u.title) ?? 'tool';
     const turn = tool === 'use_tool' && wrapped ? toolTurn(wrapped, input.tool_input ?? input.arguments, { call: id, time: at }) : toolTurn(tool, input, { call: id, time: at });
-    if (tool === 'send_message' && str(input.subagent_id)) turn.sentTo = [str(input.subagent_id)!];
-    if (tool === 'spawn_subagent' && id) spawning.push({ call: id, description: str(input.description) });
+    if (/^send_(subagent_)?message$/.test(tool)) turn.sent = [{ session: str(input.subagent_id), text: str(input.text) ?? str(input.message) }];
+    if (tool === 'spawn_subagent' && str(input.resume_from)) turn.sent = [{ session: str(input.resume_from), text: str(input.prompt) }];
     turns.add(turn);
   }
 
