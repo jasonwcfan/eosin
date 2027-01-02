@@ -48,11 +48,19 @@ jobs:
       - run: eosin export run.swarm.json -o run.html
       - shell: bash
         run: |
-          eosin show run.swarm.json | head -1 | tee /dev/stderr | grep "12 sessions"
+          eosin show run.swarm.json > sessions.txt
+          grep "12 sessions" sessions.txt
           eosin open ~/.claude/projects/shop --watch --no-browser --port 4747 &
           sleep 4
-          curl -sf http://localhost:4747 | grep -q "<canvas"
+          curl -sf http://localhost:4747 -o page.html
+          grep -q "<canvas" page.html
           kill %1
+      - name: The version on npm works too
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          npx --yes eosin@latest build ~/.claude/projects/shop ~/.codex/sessions -o npm.swarm.json
+          npx --yes eosin@latest export npm.swarm.json -o npm.html
       - if: runner.os == 'Windows'
         shell: cmd
         run: eosin build ~/.claude/projects/shop -o cmd.swarm.json

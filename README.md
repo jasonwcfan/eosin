@@ -162,7 +162,7 @@ This removes only the words you list, so read the result before you send it to a
 
 ## Contributing
 
-Eosin is new, at version 0.1.0. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and run `npm run check` and `npm test` on your changes. Three things to know first:
+Eosin is new. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and run `npm run check` and `npm test` on your changes. Three things to know first:
 
 - Never commit a real recording. Test fixtures are invented or cleaned.
 - Violation detection does not belong in this repository.

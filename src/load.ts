@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import type { Adapter, SourceFile } from './adapters/adapter.ts';
 import { ADAPTERS } from './adapters/index.ts';
@@ -29,7 +30,8 @@ export interface Loaded {
 const READABLE = /\.(jsonl|json|db)$/;
 
 function walk(path: string): string[] {
-  const full = resolve(path);
+  // Windows shells pass ~ on as it is.
+  const full = resolve(path.replace(/^~(?=$|[\\/])/, homedir()));
   if (!existsSync(full)) throw new TraceError([`${path}: no such file or folder`]);
   if (!statSync(full).isDirectory()) return [full];
   return readdirSync(full, { withFileTypes: true })

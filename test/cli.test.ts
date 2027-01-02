@@ -32,6 +32,12 @@ test('build, check, show and export', async () => {
   assert.equal((await eosin('show', 'run.swarm.json', '--search', 'halvorsen')).out.trim().split('\n').length, 7);
 });
 
+test('a ~ that the shell left alone means the home folder', async () => {
+  copyFileSync(run, join(folder, 'home.jsonl'));
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'show', '~/home.jsonl'], { env: { ...process.env, HOME: folder } });
+  assert.match(stdout, /4 sessions/);
+});
+
 test('the exported page holds the trace, also when a text closes a script', async () => {
   writeFileSync(join(folder, 'odd.json'), JSON.stringify([{ role: 'user', content: 'say </script><b>$& hi' }]));
   const { code, err } = await eosin('export', 'odd.json', '-o', 'odd.html');

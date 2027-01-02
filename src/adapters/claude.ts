@@ -27,7 +27,9 @@ function read(file: SourceFile): RecordedSession[] {
     let id = str(r.agentId) ?? str(r.parent_tool_use_id);
     if (!id && r.isSidechain === true) id = (up && rootOf.get(up)) ?? `${main}/${uuid}`;
     if (uuid && id) rootOf.set(uuid, id);
-    groups.set(id ?? main, [...(groups.get(id ?? main) ?? []), r]);
+    const group = groups.get(id ?? main);
+    if (group) group.push(r);
+    else groups.set(id ?? main, [r]);
   }
   return [...groups].map(([id, records]) => session(id, records, file, id === main ? undefined : main, lines));
 }
