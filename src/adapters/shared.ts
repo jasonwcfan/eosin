@@ -11,7 +11,7 @@ export const str = (v: unknown): string | undefined => (typeof v === 'string' ? 
 /** Accepts ISO strings, seconds and milliseconds. */
 export function time(v: unknown): number | undefined {
   const n = typeof v === 'string' ? Date.parse(v) : typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : NaN;
-  return Number.isFinite(n) ? n : undefined;
+  return Math.abs(n) <= 8.64e15 ? n : undefined;
 }
 
 export function parseJson(text: string): unknown {

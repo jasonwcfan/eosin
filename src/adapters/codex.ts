@@ -5,12 +5,20 @@ import { isObject, list, obj, parseJson, str, textOf, time, toolTurn, TurnList }
 import type { Json } from './shared.ts';
 
 const CONTEXT = /^\s*(<(environment_context|user_instructions|permissions|skills_instructions|turn_aborted|INSTRUCTIONS)|# AGENTS\.md instructions)/;
-const FAILED = /\bexit(?:ed with)?[ _]code["\s:=]*-?[1-9]\d*\b|^Script failed|^collab \w+ failed|^live agent path .* not found/m;
+const FAILED = /\bexit(?:ed with)?[ _]code["\s:=]*-?[1-9]\d*\b|^Script failed|^collab \w+ failed|^live agent path .* not found/;
 
 const SEALED = /gAAAAA[\w=.-]{40,}/g;
 /** The provider encrypts messages between agents. Both ends keep the same sealed text, which makes it an id. */
 const sealed = (text: string) => text.match(SEALED)?.[0];
 const INNER_COMMAND = /exec_command\(\{[\s\S]*?cmd:\s*(["'`])((?:\\[\s\S]|(?!\1)[\s\S])*)\1/;
+
+/** Only what Codex itself says counts, because the output of a command can quote any exit code. */
+function failed(text: string): boolean {
+  const [, head, body] = /^([\s\S]{0,400}?)^Output:\n([\s\S]*)$/m.exec(text) ?? [];
+  if (head !== undefined) return head.split('\n').some(line => FAILED.test(line)) || (/^Script /.test(head) && failed(body!));
+  const json = obj(parseJson(text)), code = json.exit_code ?? obj(json.metadata).exit_code;
+  return typeof code === 'number' ? code !== 0 : FAILED.test(text.split('\n', 1)[0]!);
+}
 
 /** What Codex writes above the output of a command. */
 const HEADER = /^(Chunk ID: .*\n)?Wall time: .*\n(Process .*\n)?(Original token count: .*\n)?Output:\n/;
@@ -86,7 +94,7 @@ function read(file: SourceFile): RecordedSession[] {
       turns.add(turn);
     } else if (type.endsWith('_output')) {
       const text = type === 'tool_search_output' ? list(p.tools).map(t => str(obj(t).name)).filter(Boolean).join('\n') : textOf(typeof p.output === 'string' || Array.isArray(p.output) ? p.output : obj(p.output).content);
-      turns.result(str(p.call_id), text.replace(HEADER, ''), at, FAILED.test(text.slice(0, 300)) || FAILED.test(text.slice(-60)));
+      turns.result(str(p.call_id), text.replace(HEADER, ''), at, failed(text));
     }
   }
 

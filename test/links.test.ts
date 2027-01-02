@@ -103,3 +103,16 @@ test('an alias stands for the one session that has it, and for none when two sha
   assert.deepEqual(assemble([lead, child('b')]).messages, [{ from: { session: 'a', turn: 1 }, to: { session: 'b', turn: 2 } }]);
   assert.deepEqual(assemble([lead, child('b'), child('c')]).messages, []);
 });
+
+test('a call id that repeats in several sessions counts only in the one that is named', () => {
+  const lead = (id: string) => session(id, [turn('prompt', 'Ask.'), turn('subagent', 'go', { call: 'call_0', tasks: ['Look it up.'] })]);
+  const kid = (id: string, parent: object) => session(id, [turn('received', 'Something else.'), turn('note', 'Done.')], { parent } as Partial<RecordedSession>);
+  const trace = assemble([lead('a'), lead('b'), kid('a-1', { session: 'a', call: 'call_0' }), kid('b-1', { session: 'b', call: 'call_0' })]);
+  const starts = Object.fromEntries(trace.sessions.map(s => [s.id, s.startedBy]));
+  assert.deepEqual([starts['a-1'], starts['b-1']], [{ session: 'a', turn: 2 }, { session: 'b', turn: 2 }]);
+
+  const twice = session('c', [turn('prompt', 'Ask.'), turn('subagent', 'go', { call: 'call_0' }), turn('subagent', 'go again', { call: 'call_0' })]);
+  const open = assemble([twice, kid('c-1', { session: 'c', call: 'call_0' })]);
+  assert.deepEqual(open.sessions.find(s => s.id === 'c-1')!.startedBy, { session: 'c' });
+  assert.equal(open.unsettled?.length, 1);
+});

@@ -10,15 +10,19 @@ import type { Message, SessionRef, TurnRef, UnsettledLink } from './trace.ts';
  */
 export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>; messages: Message[]; unsettled: UnsettledLink[] } {
   const byId = new Map(all.map(s => [s.id, s]));
-  const calls = new Map<string, TurnRef>(), arrivals = new Map<string, TurnRef>(), parents = new Map<string, { session: string; call?: string }>();
+  const calls = new Ids(), arrivals = new Ids(), parents = new Map<string, { session: string; call?: string }>();
   for (const s of all) {
     s.turns.forEach((t, i) => {
-      if (t.call !== undefined) calls.set(t.call, ref(s, i));
-      if (t.arrived !== undefined) arrivals.set(t.arrived, ref(s, i));
+      if (t.call !== undefined) calls.add(t.call, ref(s, i));
+      if (t.arrived !== undefined) arrivals.add(t.arrived, ref(s, i));
     });
     for (const child of s.started ?? []) parents.set(child.session, { session: s.id, ...(child.call !== undefined && { call: child.call }) });
   }
-  for (const s of all) if (s.parent) parents.set(s.id, { ...parents.get(s.id), ...s.parent });
+  for (const s of all) {
+    const noted = parents.get(s.id);
+    // An agent deep in a tree may only know the one at the top. The one that started it noted the call.
+    if (s.parent && (s.parent.call !== undefined || noted?.call === undefined || !byId.has(noted.session))) parents.set(s.id, { ...noted, ...s.parent });
+  }
   const children = new Map<string, RecordedSession[]>();
   for (const s of all) {
     const up = parents.get(s.id)?.session;
@@ -42,13 +46,13 @@ export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>;
         const asker = report.answers === undefined ? undefined : arrivals.get(report.answers);
         const writers = asker ? [byId.get(asker.session)!].filter(w => w !== s) : report.session === undefined ? children.get(s.id) ?? [] : [byId.get(report.session)].filter(w => w !== undefined && w !== s) as RecordedSession[];
         if (!writers.length) return;
-        if (report.text === undefined) return writers.length === 1 ? settle(ref(writers[0]!, writers[0]!.turns.length - 1), here) : undefined;
+        if (report.text === undefined) return writers.length === 1 && writers[0]!.turns.at(-1)!.kind === 'note' ? settle(ref(writers[0]!, writers[0]!.turns.length - 1), here) : undefined;
         const same = writers.flatMap(w => matches(w, report.text!, 'note'));
         // Without a name, the same words could also come from an agent whose recording is missing.
         const missing = !asker && report.session === undefined && writers.length < s.turns.reduce((n, q) => n + (q.tasks?.length ?? 0), 0);
         if (same.length === 1 && !missing) {
           settle(same[0]!, here);
-          const started = report.call === undefined ? undefined : calls.get(report.call);
+          const started = report.call === undefined ? undefined : calls.get(report.call, s.id);
           if (started) proven.set(same[0]!.session, started);
           return;
         }
@@ -61,7 +65,7 @@ export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>;
 
       if (t.failed) return;
       t.sent?.forEach((sent, k) => {
-        const arrived = sent.id === undefined ? undefined : arrivals.get(sent.id);
+        const arrived = sent.id === undefined ? undefined : arrivals.get(sent.id, sent.session);
         if (arrived) return arrived.session === s.id ? undefined : settle(here, arrived);
         const reader = sent.session === undefined ? undefined : byId.get(sent.session);
         if (!reader || reader === s) return;
@@ -77,7 +81,7 @@ export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>;
   const starts = new Map<string, SessionRef>();
   for (const s of all) {
     const parent = parents.get(s.id), up = byId.get(parent?.session ?? '');
-    const exact = (parent?.call === undefined ? undefined : calls.get(parent.call)) ?? proven.get(s.id);
+    const exact = (parent?.call === undefined ? undefined : calls.get(parent.call, parent.session)) ?? proven.get(s.id);
     if (exact && exact.session !== s.id) {
       starts.set(s.id, exact);
       // The call that started it also returned its last words: that is its report.
@@ -97,6 +101,21 @@ export function join(all: RecordedSession[]): { starts: Map<string, SessionRef>;
     if (open.length) unsettled.push({ id: `start:${s.id}`, kind: 'start', from: nearest(open, r => at(byId, r).time, s.turns[0]!.time, 'before'), to: { session: s.id }, why: `The recording names the agent that started this one but not the turn, and ${gave.length ? `${gave.length} turns gave` : 'no turn gave'} exactly this task.` });
   }
   return { starts, messages, unsettled };
+}
+
+/** Turns by an id in the recording. Some models number their calls, so the same id can stand in several sessions. */
+class Ids {
+  private readonly found = new Map<string, TurnRef[]>();
+
+  add(id: string, turn: TurnRef) {
+    this.found.set(id, [...(this.found.get(id) ?? []), turn]);
+  }
+
+  /** The one turn with this id, first in the session that is named and then in all. */
+  get(id: string, session?: string): TurnRef | undefined {
+    const all = this.found.get(id) ?? [], near = all.filter(r => r.session === session), one = near.length ? near : all;
+    return one.length === 1 ? one[0] : undefined;
+  }
 }
 
 const ref = (s: RecordedSession, i: number): TurnRef => ({ session: s.id, turn: i + 1 });

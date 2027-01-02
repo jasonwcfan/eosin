@@ -3,7 +3,14 @@ import type { Adapter, SourceFile } from './adapter.ts';
 import { isObject, list, obj, str, textOf, time, toolTurn, TurnList } from './shared.ts';
 import type { Json } from './shared.ts';
 
-const INJECTED = /^\s*<(local-command-|command-name|command-message|system-reminder|bash-(input|stdout|stderr))/;
+/** What Claude Code adds above the words of a person. */
+const ADDED = /^(?:\s*<(system-reminder|local-command-[a-z]+|command-name|command-message|command-args|bash-(?:input|stdout|stderr))>[\s\S]*?<\/\1>)+\s*/;
+/** A command that gives the agent work starts with its message. One that only changes the app starts with its name. */
+const COMMAND = /^\s*<command-message>[\s\S]*?<command-name>([^<]+)<\/command-name>(?:\s*<command-args>([\s\S]*?)<\/command-args>)?/;
+const spoken = (text: string) => {
+  const said = text.replace(ADDED, ''), [, name, args] = (!said && COMMAND.exec(text)) || [];
+  return name ? `${name} ${args ?? ''}`.trim() : said;
+};
 /** An agent in the background has stopped and hands over its last message. */
 const NOTICE = /<task-notification>[\s\S]*?<task-id>([^<]+)<\/task-id>/;
 const RESULT = /<result>([\s\S]*)<\/result>/;
@@ -49,17 +56,19 @@ function session(id: string, records: Json[], file: SourceFile, main: string, al
   const parent = id === main ? undefined : main;
   const turns = new TurnList();
   const started: NonNullable<RecordedSession['started']> = [];
-  let model: string | undefined, name: string | undefined;
+  let model: string | undefined, name: string | undefined, now = 0;
   for (const r of records) {
     name = str(r.customTitle) ?? str(r.agentName) ?? name ?? str(r.aiTitle);
     const at = time(r.timestamp);
     if (r.type === 'attachment') {
       const queued = obj(r.attachment);
       const text = queued.type === 'queued_command' ? textOf(queued.prompt) : '';
-      if (text) incoming(text, at, obj(queued.origin));
+      // It carries the time it was written, and the agent reads it here.
+      if (text) incoming(text, at && Math.max(at, now), obj(queued.origin));
       continue;
     }
     if (!isLine(r)) continue;
+    now = Math.max(now, at ?? 0);
     const message = obj(r.message);
     if (r.type === 'assistant') {
       const said = str(message.model);
@@ -95,8 +104,8 @@ function session(id: string, records: Json[], file: SourceFile, main: string, al
     }
     const origin = obj(r.origin), fromAgent = origin.kind === 'coordinator' || origin.kind === 'peer';
     if ((r.isMeta === true && !fromAgent) || r.isCompactSummary === true) continue;
-    const text = typeof message.content === 'string' ? message.content : textOf(list(message.content).filter(b => obj(b).type !== 'tool_result'));
-    if (text.trim() && !INJECTED.test(text)) incoming(text, at, origin);
+    const text = spoken(typeof message.content === 'string' ? message.content : textOf(list(message.content).filter(b => obj(b).type !== 'tool_result')));
+    if (text.trim()) incoming(text, at, origin);
   }
 
   function incoming(text: string, at: number | undefined, origin: Json) {

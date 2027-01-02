@@ -17,6 +17,9 @@ export const grok: Adapter = {
 /** What Grok Build adds below the words of a subagent. */
 const META = /\s*<subagent_meta>[\s\S]*$/;
 
+/** An agent that finished in the background reports below the result of whatever call ends next. */
+const REMINDER = /<system-reminder>\nBackground subagent "([^"\n]+)"[^\n]* completed successfully\.\n[\s\S]*?\n=== Output ===\n([\s\S]*?)\s*<subagent_meta>id=\1,[\s\S]*?<\/system-reminder>/g;
+
 const contentText = (content: unknown) =>
   list(content)
     .map(c => {
@@ -28,11 +31,12 @@ const contentText = (content: unknown) =>
 
 /** Tools of MCP servers answer in `rawOutput` instead of `content`. */
 function resultOf(u: Json): { text: string; failed: boolean } {
-  const raw = obj(u.rawOutput), answer = Object.entries(obj(raw.output))[0];
-  const value = answer?.[1] ?? raw.output;
+  const raw = obj(u.rawOutput), answer = Object.entries(obj(raw.output)).find(([, v]) => v !== null);
+  const bytes = list(raw.output).every(n => typeof n === 'number') ? list(raw.output) as number[] : [];
+  const value = answer?.[1] ?? (bytes.length ? new TextDecoder().decode(Uint8Array.from(bytes)) : raw.output);
   const text = contentText(u.content) || (typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value));
   const exit = raw.exit_code ?? raw.exitCode;
-  return { text, failed: u.status === 'failed' || /err/i.test(answer?.[0] ?? '') || (typeof exit === 'number' && exit !== 0) };
+  return { text, failed: u.status === 'failed' || /^err(or)?$/i.test(answer?.[0] ?? '') || (typeof exit === 'number' && exit !== 0) };
 }
 
 function read(file: SourceFile): RecordedSession[] {
@@ -40,6 +44,8 @@ function read(file: SourceFile): RecordedSession[] {
   const lines = file.records.filter(isObject);
   const id = lines.map(r => str(obj(r.params).sessionId)).find(Boolean) ?? file.path;
   const child = summary.session_kind === 'subagent';
+  /** The results as the model read them. The updates leave some of them out, and every reminder. */
+  const read = new Map(list(file.sibling('chat_history.jsonl')).map(obj).flatMap(m => (m.type === 'tool_result' && str(m.tool_call_id) && str(m.content) ? [[str(m.tool_call_id), str(m.content)!] as const] : [])));
   const turns = new TurnList();
   const started: NonNullable<RecordedSession['started']> = [];
   /** The message that began the current round of the conversation. */
@@ -74,9 +80,11 @@ function read(file: SourceFile): RecordedSession[] {
     if (type === 'tool_call') call(u, at);
     else if (type === 'tool_call_update') {
       if (u.status === 'completed' || u.status === 'failed') {
-        const { text, failed } = resultOf(u);
-        turns.result(str(u.toolCallId), text, at, failed);
+        const { text, failed } = resultOf(u), whole = read.get(str(u.toolCallId)) ?? '';
+        turns.result(str(u.toolCallId), !text.trim() || whole.startsWith(text) ? whole || text : text, at, failed);
         answered(u, text);
+        const turn = turns.call(str(u.toolCallId)), late = [...whole.matchAll(REMINDER)].map(([, session, said]) => ({ session, text: said }));
+        if (turn && late.length) turn.reports = [...(turn.reports ?? []), ...late];
       }
     } else if (type === 'subagent_spawned') {
       const known = startOf(str(u.child_session_id));

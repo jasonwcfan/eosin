@@ -43,7 +43,7 @@ function session(r: Json): RecordedSession {
 
 /** A finished delegation comes back as a user message, or as the answer of the call when that waited for it. */
 const DELIVERED = /^\[ASYNC DELEGATION (?:BATCH )?COMPLETE — (\S+)\]/;
-const TASK = /^--- \S+ TASK \d+\/\d+:? ?([\s\S]*?)  \(status=.*\) ---$/m;
+const TASK = /^--- (?:\S+ )?TASK \d+\/\d+:? ?([\s\S]*?)  \(status=.*\) ---$/m;
 /** What newer versions put around the words of a subagent. */
 const FRAME = /<subagent_result>\n.*\n\n([\s\S]*?)\n<\/subagent_result>/;
 const unframed = (text: string) => FRAME.exec(text)?.[1] ?? text;

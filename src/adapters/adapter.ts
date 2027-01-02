@@ -4,7 +4,7 @@ import type { RecordedSession } from '../recording.ts';
 export interface SourceFile {
   path: string;
   records: unknown[];
-  /** Reads a JSON file that lies near this one, given a relative path. Undefined when there is none. */
+  /** Reads a JSON file that lies near this one, or the lines of a JSONL file, given a relative path. Undefined when there is none. */
   sibling(path: string): unknown;
 }
 

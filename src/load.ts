@@ -80,7 +80,7 @@ async function open(path: string): Promise<SourceFile> {
     records,
     sibling(name) {
       const other = join(dirname(path), name);
-      return other !== path && existsSync(other) ? readJson(other) : undefined;
+      return other === path || !existsSync(other) ? undefined : other.endsWith('.jsonl') ? readLines(readFileSync(other, 'utf8')) : readJson(other);
     },
   };
 }
@@ -91,9 +91,28 @@ function blank(trace: SwarmTrace, listPath: string): SwarmTrace {
   const words = readFileSync(listPath, 'utf8').split('\n').map(w => w.trim()).filter(Boolean).sort((a, b) => b.length - a.length);
   if (!words.length) return trace;
   const pattern = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'gi');
+  // Two ids can look the same once a word is gone, so they get a number.
+  const ids = new Map<string, string>(), used = new Set<string>();
+  for (const { id } of trace.sessions) {
+    const bare = id.replace(pattern, '[redacted]');
+    let free = bare;
+    for (let n = 2; used.has(free); n++) free = `${bare} ${n}`;
+    used.add(free);
+    ids.set(id, free);
+  }
   const clean = (v: unknown): unknown =>
-    typeof v === 'string' ? v.replace(pattern, '[redacted]') : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v;
+    typeof v === 'string' ? ids.get(v) ?? v.replace(pattern, '[redacted]') : Array.isArray(v) ? v.map(clean) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x)])) : v;
   return { ...(clean(trace) as SwarmTrace), format: trace.format };
+}
+
+/** How a session begins tells two copies of one session from two sessions with the same id. */
+const begin = (s: RecordedSession) => `${s.turns[0]!.kind} ${s.turns[0]!.input}`;
+
+/** Files without an id of their own go by their name, which files in other folders can share. That name alone then means neither. */
+function apart(same: { s: RecordedSession; path: string }[]): RecordedSession[] {
+  if (same.length < 2) return same.map(x => x.s);
+  const folders = same.map(x => x.path.split(/[\\/]/).at(-2) ?? '');
+  return same.map(({ s }, i) => ({ ...s, id: new Set(folders).size === same.length ? `${folders[i]}/${s.id}` : `${s.id}/${i + 1}`, alias: s.alias ?? s.id }));
 }
 
 /** Changes whenever a file that `load` would read changes. */
@@ -111,7 +130,7 @@ export async function load(paths: string[], options: LoadOptions = {}): Promise<
   const chosen = options.format ? ADAPTERS.find(a => a.id === options.format) : undefined;
   if (options.format && !chosen) throw new TraceError([`unknown format "${options.format}" (known: ${ADAPTERS.map(a => a.id).join(', ')})`]);
   const files = [...new Set(paths.flatMap(walk))];
-  const sessions = new Map<string, RecordedSession>();
+  const sessions = new Map<string, { s: RecordedSession; path: string }[]>();
   const found: Record<string, number> = {};
   const unknown: string[] = [], used: string[] = [];
   let trace: SwarmTrace | undefined;
@@ -132,12 +151,13 @@ export async function load(paths: string[], options: LoadOptions = {}): Promise<
     used.push(path);
     found[adapter!.id] = (found[adapter!.id] ?? 0) + read.length;
     for (const s of read) {
-      const earlier = sessions.get(s.id);
-      if (!earlier || earlier.turns.length < s.turns.length) sessions.set(s.id, s);
+      const same = sessions.get(s.id) ?? [], earlier = same.find(x => begin(x.s) === begin(s));
+      if (!earlier) sessions.set(s.id, [...same, { s, path }]);
+      else if (earlier.s.turns.length < s.turns.length) Object.assign(earlier, { s, path });
     }
   }
   if (!trace && !sessions.size) throw new TraceError([`found no agent sessions in ${paths.join(', ')}. Eosin reads:\n${ADAPTERS.map(a => `  ${a.id.padEnd(7)} ${a.reads}`).join('\n')}`]);
-  trace ??= assemble([...sessions.values()], options);
+  trace ??= assemble([...sessions.values()].flatMap(apart), options);
   if (options.title) trace = { ...trace, title: options.title };
   if (options.annotations) {
     trace = annotate(trace, readJson(resolve(options.annotations)));

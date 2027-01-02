@@ -88,6 +88,18 @@ function finished(run: Json, text: string): Report[] {
   return list(run.childRuns).map(obj).flatMap(c => (str(c.runId) && c.status === 'completed' ? [{ session: str(c.runId), text: results.get(str(c.workflowKey)) ?? '' }] : []));
 }
 
+/** In a chain each agent gets the last words of the one before it, and only the last one answers the agent that started them. */
+function handedOver(ran: RecordedSession[], call: RecordedTurn, chain: boolean): Report[] {
+  return ran.flatMap((r, k): Report[] => {
+    const last = r.turns.at(-1)!, said = last.kind === 'note' ? last.input?.trim() : undefined, next = chain ? ran[k + 1]?.turns[0] : undefined;
+    if (said && call.output?.includes(said)) return [{ session: r.id }];
+    if (!said || !next?.input?.includes(said)) return [];
+    next.arrived = `${r.id}/result`;
+    last.sent = [{ id: next.arrived }];
+    return [];
+  });
+}
+
 /** The supervisor's answer carries the id of the question, so it needs one of its own. */
 const answerTo = (question: unknown) => `answer to ${str(question)}`;
 
@@ -183,7 +195,7 @@ function build(entries: Json[], id: string, reached: (entry: number, turns: numb
       // The example extension keeps the whole run in the result, pi-subagents points to a file of its own.
       const results = list(obj(m.details).results).map(obj), filed = results.filter(r => runOf(str(r.sessionFile)));
       const ran = results.filter(r => Array.isArray(r.messages) && !filed.includes(r)).map((r, k): RecordedSession => ({
-        id: `${call}/${k + 1}`,
+        id: `${id}/${call}/${k + 1}`,
         harness: 'pi',
         role: str(r.agent),
         name: str(r.task)?.split('\n')[0]?.slice(0, 60),
@@ -194,7 +206,7 @@ function build(entries: Json[], id: string, reached: (entry: number, turns: numb
       subagents.push(...ran);
       const turn: RecordedTurn | undefined = turns.call(call);
       if (turn) answered(str(m.toolName) ?? '', obj(m.details), turn);
-      if (turn && ran.length) turn.reports = ran.map(r => ({ session: r.id }));
+      if (turn && ran.length) turn.reports = handedOver(ran, turn, obj(m.details).mode === 'chain');
       if (turn && filed.length) {
         started.push(...filed.map(r => ({ session: runOf(str(r.sessionFile))!, call, role: str(r.agent) })));
         turn.reports = filed.map(r => ({ session: runOf(str(r.sessionFile)), text: str(r.finalOutput)?.replace(OWN_REPORT, '') ?? '' }));

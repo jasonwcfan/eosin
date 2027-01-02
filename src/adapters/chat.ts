@@ -60,13 +60,14 @@ export function chatTurns(messages: unknown[], startedByAgent: boolean, hooks: C
         else if (block.type === 'tool_use' || block.type === 'toolCall') call(str(block.name) ?? 'tool', block.input ?? block.arguments, str(block.id), at);
         else note(textOf([block]), at, end);
       }
-      for (const t of list(typeof m.tool_calls === 'string' ? parseJson(m.tool_calls) : m.tool_calls ?? m.toolCalls)) {
+      const calls = typeof m.tool_calls === 'string' ? parseJson(m.tool_calls) : m.tool_calls ?? m.toolCalls ?? m.function_call;
+      for (const t of isObject(calls) ? [calls] : list(calls)) {
         const c = obj(t), f = isObject(c.function) ? c.function : c;
         call(str(f.name) ?? 'tool', f.arguments, str(c.id) ?? str(c.call_id), at);
       }
-    } else if (role === 'tool' || role === 'toolResult') {
+    } else if (role === 'tool' || role === 'toolResult' || role === 'function') {
       const text = textOf(content);
-      const tagged = m.from === 'tool' ? [...text.matchAll(TAGGED)].filter(([, tag]) => tag === 'tool_response') : [];
+      const tagged = (str(m.tool_call_id) ?? str(m.toolCallId)) === undefined ? [...text.matchAll(TAGGED)].filter(([, tag]) => tag === 'tool_response') : [];
       for (const [, , body] of tagged) {
         const r = obj(parseJson(body!));
         answer(str(r.tool_call_id) || undefined, r.content === undefined ? body! : typeof r.content === 'string' ? r.content : JSON.stringify(r.content), at);
